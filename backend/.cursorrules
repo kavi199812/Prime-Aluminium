@@ -1,0 +1,39 @@
+# Prime Aluminium (Pvt) Ltd. — Project-Based Fabrication & Financial Management System
+
+Monorepo:
+- `/backend`  : Laravel 11 REST API, Sanctum stateful SPA cookie auth, MySQL
+- `/frontend` : Next.js 15 (App Router, TypeScript, Tailwind, Shadcn UI)
+
+These rules are NON-NEGOTIABLE. Never violate them, even if asked in a feature prompt; flag the conflict instead.
+
+## 1. Security & Auth
+- Use Laravel Sanctum **stateful SPA cookie authentication** only. No personal access tokens / bearer tokens for the SPA.
+- Session cookie: `HttpOnly=true`, `Secure=true`, `SameSite=Lax` (config/session.php). CSRF via `/sanctum/csrf-cookie` + `X-XSRF-TOKEN`.
+- NEVER store tokens or user secrets in `localStorage`/`sessionStorage`. Frontend uses `credentials: "include"` only.
+- Login route MUST have `throttle:5,1`.
+- CORS: `supports_credentials=true`, explicit origins only (no `*`).
+- Validate every request with FormRequests; authorize every action via Policies.
+
+## 2. RBAC
+- Exactly 3 roles: `owner`, `accountant`, `estimator` (enum `App\Enums\Role`).
+- Enforce at API **policy level** (never only in the UI). `estimator` must NOT access company profit margins or overall financial dashboards; such fields are omitted from API Resources for estimators and endpoints return 403.
+- Frontend hiding is cosmetic only; backend is the source of truth.
+
+## 3. Financial Integrity
+- All currency columns: `DECIMAL(15,2)` (LKR). Never float/double. Use string/bcmath-safe arithmetic in PHP and never JS floats for money logic.
+- NEVER hard-delete Invoices, Payments, Receipts, Expenses. Use `SoftDeletes` or a `void` status with mandatory `void_reason` (validated, non-empty). Block `forceDelete`.
+- Receipt `amount` is immutable once issued (enforce in model `updating` hook + policy + FormRequest).
+
+## 4. Audit Logging
+- `audit_logs` table: `user_id`, `action`, `model_type`, `model_id`, `old_values` (json), `new_values` (json), `ip_address`, timestamps.
+- A model observer (`AuditObserver`, via `Auditable` trait/registration) MUST cover every financial model for created/updated/deleted/voided/restored. Audit logs are append-only (no update/delete).
+
+## 5. Concurrency
+- All sequence number generation (invoice/receipt/quote numbers) and balance updates MUST run inside `DB::transaction` with `lockForUpdate()`.
+- Use a dedicated `sequences` table + `SequenceService`; never `max()+1`.
+
+## Conventions
+- Backend: PSR-12, strict types, thin controllers, logic in Services/Actions, API Resources for output, Pest/PHPUnit feature tests for every policy and financial rule.
+- Frontend: TypeScript strict, no `any`, Shadcn UI components, server-side auth checks in middleware, a single API client with CSRF handling.
+- Secrets only in `.env`; never commit `.env`.
+- Every feature must include tests for RBAC and the financial rules above.

@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\InvoiceResource;
+use App\Models\Invoice;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+/** Read-only. Invoices change only through conversion, payments and (later) a void service. */
+class InvoiceController extends Controller
+{
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $this->authorize('viewAny', Invoice::class);
+
+        return InvoiceResource::collection(
+            Invoice::query()
+                ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
+                ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
+                ->latest('id')->paginate(25)
+        );
+    }
+
+    public function show(Invoice $invoice): InvoiceResource
+    {
+        $this->authorize('view', $invoice);
+
+        return InvoiceResource::make($invoice->load('payments'));
+    }
+}
