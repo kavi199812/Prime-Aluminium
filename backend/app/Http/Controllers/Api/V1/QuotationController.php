@@ -27,6 +27,7 @@ class QuotationController extends Controller
         $this->authorize('viewAny', Quotation::class);
 
         $q = Quotation::query()
+            ->with(['project.customer', 'invoice'])
             ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             ->latest('id');
@@ -55,7 +56,7 @@ class QuotationController extends Controller
     {
         $this->authorize('view', $quotation);
 
-        return QuotationResource::make($quotation->load(['items', 'project']));
+        return QuotationResource::make($quotation->load(['items', 'project.customer', 'invoice']));
     }
 
     public function update(UpdateQuotationRequest $request, Quotation $quotation): QuotationResource

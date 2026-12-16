@@ -24,6 +24,7 @@ class PaymentResource extends JsonResource
             'reference_no' => $this->reference_no,
             'status' => $this->status,
             'void_reason' => $this->void_reason,
+            'project' => ProjectResource::make($this->whenLoaded('project')),
             'invoice' => InvoiceResource::make($this->whenLoaded('invoice')),
         ];
     }

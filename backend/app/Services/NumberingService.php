@@ -96,9 +96,10 @@ class NumberingService
                 $quotation->items()->create([...$item, 'item_no' => $item['item_no'] ?? $i + 1, 'amount' => $amount]);
                 $total = bcadd($total, $amount, 2);
             }
-            $quotation->update(['total_amount' => $items === [] && isset($data['total_amount'])
+            $quotation->total_amount = $items === [] && isset($data['total_amount'])
                 ? bcadd((string) $data['total_amount'], '0', 2) // External Word Mode: lump sum
-                : $total]);
+                : $total;
+            $quotation->save();
 
             return $quotation->refresh();
         });

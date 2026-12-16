@@ -25,6 +25,8 @@ class InvoiceResource extends JsonResource
             'outstanding' => bcsub(Money::norm($this->total_amount), Money::norm($this->paid_amount), 2),
             'status' => $this->status,
             'void_reason' => $this->void_reason,
+            'project' => ProjectResource::make($this->whenLoaded('project')),
+            'quotation' => QuotationResource::make($this->whenLoaded('quotation')),
             'payments' => PaymentResource::collection($this->whenLoaded('payments')),
         ];
     }

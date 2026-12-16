@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\ExpenseController;
@@ -34,5 +35,6 @@ Route::prefix('v1')->group(function () {
         Route::post('expenses/{expense}/void', [ExpenseController::class, 'void']);
 
         Route::get('dashboard', DashboardController::class);
+        Route::get('audit-logs', [AuditLogController::class, 'index']);
     });
 });

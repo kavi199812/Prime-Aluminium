@@ -1,0 +1,779 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Plus,
+  Printer,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { api, getErrorMessage } from "@/lib/api";
+import { formatLKR } from "@/lib/formatters";
+import { calculateMilestones, multiplyAmount, sumAmounts, toCents } from "@/lib/money";
+import type { Customer, PaginatedResponse, Project, Quotation } from "@/types/models";
+
+type BuilderMode = "quick_word" | "detailed";
+
+interface LineItemDraft {
+  id: string;
+  dwg_no: string;
+  area: string;
+  description: string;
+  unit: string;
+  qty: string;
+  rate: string;
+}
+
+const DEFAULT_TERMS =
+  "1. Prices are quoted in Sri Lankan Rupees (LKR) and exclude VAT unless specified.\n" +
+  "2. Final billing is subject to actual site measurements taken prior to fabrication.";
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function plusDaysIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function makeRow(): LineItemDraft {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    dwg_no: "",
+    area: "",
+    description: "",
+    unit: "sqft",
+    qty: "1",
+    rate: "",
+  };
+}
+
+export default function NewQuotationPage() {
+  const { user } = useAuth();
+  const canCreate = user?.role === "owner" || user?.role === "estimator";
+
+  const [mode, setMode] = useState<BuilderMode>("quick_word");
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loadingRefs, setLoadingRefs] = useState(true);
+
+  // Project / Customer selection
+  const [projectMode, setProjectMode] = useState<"new" | "existing">("new");
+  const [customerId, setCustomerId] = useState<string>("");
+  const [existingProjectId, setExistingProjectId] = useState<string>("");
+  const [projectTitle, setProjectTitle] = useState("");
+
+  // Quick customer inline creator
+  const [showNewCustomer, setShowNewCustomer] = useState(false);
+  const [newCustomer, setNewCustomer] = useState({ name: "", phone: "", email: "", address: "" });
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+
+  // Common quotation fields
+  const [issueDate, setIssueDate] = useState(todayIso());
+  const [validUntil, setValidUntil] = useState(plusDaysIso(30));
+  const [status, setStatus] = useState<"draft" | "sent">("draft");
+  const [terms, setTerms] = useState(DEFAULT_TERMS);
+
+  // Quick Log (Word Quotation) fields
+  const [scopeSummary, setScopeSummary] = useState("");
+  const [lumpSumAmount, setLumpSumAmount] = useState("");
+
+  // Detailed Builder items
+  const [items, setItems] = useState<LineItemDraft[]>([makeRow()]);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<Quotation | null>(null);
+
+  const loadRefs = useCallback(async () => {
+    setLoadingRefs(true);
+    try {
+      const [cRes, pRes] = await Promise.all([
+        api.get<PaginatedResponse<Customer>>("/customers"),
+        api.get<PaginatedResponse<Project>>("/projects"),
+      ]);
+      setCustomers(cRes.data.data);
+      setProjects(pRes.data.data);
+    } catch (e) {
+      setError(getErrorMessage(e));
+    } finally {
+      setLoadingRefs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRefs();
+  }, [loadRefs]);
+
+  const rowAmounts = useMemo(
+    () => items.map((row) => multiplyAmount(row.qty, row.rate)),
+    [items],
+  );
+  const detailedTotal = useMemo(() => sumAmounts(rowAmounts), [rowAmounts]);
+  const previewTotal = mode === "quick_word" ? (toCents(lumpSumAmount) !== null ? lumpSumAmount : "0.00") : detailedTotal;
+  const milestones = useMemo(() => calculateMilestones(previewTotal), [previewTotal]);
+
+  function updateRow(id: string, field: keyof Omit<LineItemDraft, "id">, value: string) {
+    setItems((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+  }
+
+  function removeRow(id: string) {
+    setItems((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+  }
+
+  async function handleCreateCustomer() {
+    if (!newCustomer.name.trim()) {
+      setError("Customer name is required.");
+      return;
+    }
+    setCreatingCustomer(true);
+    setError(null);
+    try {
+      const res = await api.post<{ data: Customer }>("/customers", {
+        name: newCustomer.name.trim(),
+        phone: newCustomer.phone.trim() || null,
+        email: newCustomer.email.trim() || null,
+        address: newCustomer.address.trim() || null,
+      });
+      const added = res.data.data;
+      setCustomers((prev) => [...prev, added].sort((a, b) => a.name.localeCompare(b.name)));
+      setCustomerId(String(added.id));
+      setNewCustomer({ name: "", phone: "", email: "", address: "" });
+      setShowNewCustomer(false);
+    } catch (e) {
+      setError(getErrorMessage(e));
+    } finally {
+      setCreatingCustomer(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    // Client-side pre-validation before hitting the server
+    if (projectMode === "existing") {
+      if (!existingProjectId) {
+        setError("Select an existing project.");
+        return;
+      }
+    } else {
+      if (!customerId) {
+        setError("Select or create a customer.");
+        return;
+      }
+      if (!projectTitle.trim()) {
+        setError("Enter a project title.");
+        return;
+      }
+    }
+
+    if (mode === "quick_word") {
+      if (!scopeSummary.trim()) {
+        setError("Enter a scope summary for the Word quotation.");
+        return;
+      }
+      const cents = toCents(lumpSumAmount);
+      if (cents === null || cents <= BigInt(0)) {
+        setError("Enter a valid lump-sum total amount greater than Rs. 0.00.");
+        return;
+      }
+    } else {
+      if (items.length === 0) {
+        setError("Add at least one line item.");
+        return;
+      }
+      for (let i = 0; i < items.length; i++) {
+        const r = items[i]!;
+        if (!r.description.trim()) {
+          setError(`Row #${i + 1}: Description is required.`);
+          return;
+        }
+        const q = toCents(r.qty);
+        const rate = toCents(r.rate);
+        if (q === null || q <= BigInt(0)) {
+          setError(`Row #${i + 1}: Qty must be greater than 0.`);
+          return;
+        }
+        if (rate === null || rate <= BigInt(0)) {
+          setError(`Row #${i + 1}: Rate must be greater than 0.`);
+          return;
+        }
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      let projectId = Number(existingProjectId);
+
+      if (projectMode === "new") {
+        const projRes = await api.post<{ data: Project }>("/projects", {
+          customer_id: Number(customerId),
+          title: projectTitle.trim(),
+          scope_summary: mode === "quick_word" ? scopeSummary.trim() : null,
+        });
+        projectId = projRes.data.data.id;
+        setProjects((prev) => [projRes.data.data, ...prev]);
+      }
+
+      const payload =
+        mode === "quick_word"
+          ? {
+              project_id: projectId,
+              issue_date: issueDate,
+              valid_until: validUntil || null,
+              is_external_word: true,
+              status,
+              terms_conditions: terms.trim() || null,
+              scope_summary: scopeSummary.trim(),
+              total_amount: lumpSumAmount.trim(),
+            }
+          : {
+              project_id: projectId,
+              issue_date: issueDate,
+              valid_until: validUntil || null,
+              is_external_word: false,
+              status,
+              terms_conditions: terms.trim() || null,
+              items: items.map((r) => ({
+                dwg_no: r.dwg_no.trim() || null,
+                area: r.area.trim() || null,
+                description: r.description.trim(),
+                unit: r.unit.trim() || null,
+                qty: r.qty.trim(),
+                rate: r.rate.trim(),
+              })),
+            };
+
+      const quoteRes = await api.post<{ data: Quotation }>("/quotations", payload);
+      setCreated(quoteRes.data.data);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function resetForm() {
+    setCreated(null);
+    setProjectTitle("");
+    setScopeSummary("");
+    setLumpSumAmount("");
+    setItems([makeRow()]);
+    setError(null);
+  }
+
+  if (!canCreate) {
+    return (
+      <div className="space-y-4">
+        <Link href="/quotations" className="inline-flex items-center text-sm text-slate-600 hover:text-slate-900">
+          <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden />
+          Back to Quotations
+        </Link>
+        <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-600">
+          Only Owners and Estimators can create new quotations.
+        </div>
+      </div>
+    );
+  }
+
+  if (created) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-6">
+        <Card className="border-emerald-200 bg-emerald-50/40">
+          <CardHeader>
+            <div className="flex items-center gap-2 text-emerald-700">
+              <CheckCircle2 className="h-6 w-6" aria-hidden />
+              <CardTitle>Quotation Created</CardTitle>
+            </div>
+            <CardDescription>
+              Sequential number assigned atomically and logged in the audit trail.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border bg-white p-5">
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Generated Quote Number</p>
+              <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-slate-900">{created.quote_number}</p>
+              <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm">
+                <div>
+                  <span className="text-slate-500">Mode: </span>
+                  <span className="font-medium">{created.is_external_word ? "Quick Log (Word)" : "Detailed Builder"}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-500">Total: </span>
+                  <span className="font-semibold tabular-nums">{formatLKR(created.total_amount)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/quotations/${created.id}/print`}>
+                <Button>
+                  <Printer className="mr-2 h-4 w-4" aria-hidden />
+                  Open A4 Print / PDF
+                </Button>
+              </Link>
+              <Button variant="outline" onClick={resetForm}>
+                <Plus className="mr-2 h-4 w-4" aria-hidden />
+                Create Another
+              </Button>
+              <Link href="/quotations">
+                <Button variant="ghost">Back to Quotations</Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <Link href="/quotations" className="mb-1 inline-flex items-center text-xs font-medium text-slate-500 hover:text-slate-800">
+            <ArrowLeft className="mr-1 h-3.5 w-3.5" aria-hidden />
+            Back to Quotations
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">New Quotation</h1>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Log an external Word quotation for an instant quote number, or build a full itemized BOQ quotation.
+          </p>
+        </div>
+
+        {/* Mode Toggle Switch */}
+        <div
+          role="tablist"
+          aria-label="Quotation entry mode"
+          className="inline-grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-100 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "quick_word"}
+            onClick={() => setMode("quick_word")}
+            className={`flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm ${
+              mode === "quick_word"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <FileText className="h-4 w-4" aria-hidden />
+            Quick Log (Word)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "detailed"}
+            onClick={() => setMode("detailed")}
+            className={`flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm ${
+              mode === "detailed"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden />
+            Detailed Builder
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Customer & Project section */}
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">1. Customer &amp; Project</CardTitle>
+                <CardDescription>Link this quotation to a new project or attach it to an existing one.</CardDescription>
+              </div>
+              <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setProjectMode("new")}
+                  className={`rounded px-2.5 py-1 font-medium ${projectMode === "new" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"}`}
+                >
+                  New Project
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProjectMode("existing")}
+                  className={`rounded px-2.5 py-1 font-medium ${projectMode === "existing" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"}`}
+                >
+                  Existing Project
+                </button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {loadingRefs ? (
+              <div className="flex items-center text-sm text-slate-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                Loading customers and projects…
+              </div>
+            ) : projectMode === "existing" ? (
+              <div className="space-y-2">
+                <Label htmlFor="existing-project">Project</Label>
+                <select
+                  id="existing-project"
+                  value={existingProjectId}
+                  onChange={(e) => setExistingProjectId(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <option value="">Select an existing project…</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.project_code} — {p.title} ({p.customer?.name ?? "Customer"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="customer-select">Customer</Label>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCustomer((v) => !v)}
+                      className="inline-flex items-center text-xs font-medium text-sky-700 hover:underline"
+                    >
+                      <UserPlus className="mr-1 h-3.5 w-3.5" aria-hidden />
+                      {showNewCustomer ? "Cancel new customer" : "+ Quick add customer"}
+                    </button>
+                  </div>
+                  <select
+                    id="customer-select"
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    <option value="">Select a customer…</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.phone ? `(${c.phone})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="project-title">Project Title</Label>
+                  <Input
+                    id="project-title"
+                    value={projectTitle}
+                    onChange={(e) => setProjectTitle(e.target.value)}
+                    placeholder="e.g. Aluminium Curtain Wall — Colombo 03"
+                  />
+                </div>
+              </div>
+            )}
+
+            {showNewCustomer && projectMode === "new" && (
+              <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-4">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-sky-900">Quick Add Customer</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    placeholder="Customer / Company Name *"
+                    value={newCustomer.name}
+                    onChange={(e) => setNewCustomer((c) => ({ ...c, name: e.target.value }))}
+                  />
+                  <Input
+                    placeholder="Phone (e.g. +94 77 123 4567)"
+                    value={newCustomer.phone}
+                    onChange={(e) => setNewCustomer((c) => ({ ...c, phone: e.target.value }))}
+                  />
+                  <Input
+                    type="email"
+                    placeholder="Email"
+                    value={newCustomer.email}
+                    onChange={(e) => setNewCustomer((c) => ({ ...c, email: e.target.value }))}
+                  />
+                  <Input
+                    placeholder="Address"
+                    value={newCustomer.address}
+                    onChange={(e) => setNewCustomer((c) => ({ ...c, address: e.target.value }))}
+                  />
+                </div>
+                <div className="mt-3 flex justify-end">
+                  <Button type="button" size="sm" disabled={creatingCustomer} onClick={() => void handleCreateCustomer()}>
+                    {creatingCustomer && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />}
+                    Save Customer
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="issue-date">Issue Date</Label>
+                <Input id="issue-date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="valid-until">Valid Until</Label>
+                <Input id="valid-until" type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="quote-status">Initial Status</Label>
+                <select
+                  id="quote-status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as "draft" | "sent")}
+                  className="h-9 w-full rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <option value="draft">Draft</option>
+                  <option value="sent">Sent to Customer</option>
+                </select>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Mode A: Quick Log (Word Quotation) */}
+        {mode === "quick_word" ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">2. Quick Log (External Word Quotation)</CardTitle>
+              <CardDescription>
+                Prepared the BOQ in Microsoft Word? Enter the scope summary and lump-sum total to reserve an official{" "}
+                <span className="font-mono">QT-YYYY-XXX</span> number immediately.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="scope-summary">Scope Summary</Label>
+                <Textarea
+                  id="scope-summary"
+                  rows={4}
+                  value={scopeSummary}
+                  onChange={(e) => setScopeSummary(e.target.value)}
+                  placeholder="Describe the aluminium fabrication & installation scope covered in the Word quotation…"
+                />
+              </div>
+
+              <div className="max-w-sm space-y-2">
+                <Label htmlFor="lump-sum">Lump-sum Total Amount (Rs.)</Label>
+                <Input
+                  id="lump-sum"
+                  type="text"
+                  inputMode="decimal"
+                  value={lumpSumAmount}
+                  onChange={(e) => setLumpSumAmount(e.target.value)}
+                  placeholder="e.g. 2000000.00"
+                  className="font-mono text-base"
+                />
+                {toCents(lumpSumAmount) !== null && (
+                  <p className="text-xs font-medium text-slate-600">Preview: {formatLKR(lumpSumAmount)}</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        ) : (
+          /* Mode B: Detailed Builder */
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">2. Itemized Quotation Builder</CardTitle>
+                  <CardDescription>
+                    Amounts calculate automatically using exact decimal math; the server verifies all line totals on save.
+                  </CardDescription>
+                </div>
+                <Button type="button" size="sm" variant="outline" onClick={() => setItems((prev) => [...prev, makeRow()])}>
+                  <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+                  Add Row
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      <th className="w-12 px-2 py-2 text-center">No.</th>
+                      <th className="w-24 px-2 py-2">Dwg. No.</th>
+                      <th className="w-32 px-2 py-2">Area</th>
+                      <th className="px-2 py-2">Description</th>
+                      <th className="w-20 px-2 py-2">Unit</th>
+                      <th className="w-24 px-2 py-2 text-right">Qty</th>
+                      <th className="w-32 px-2 py-2 text-right">Rate (Rs.)</th>
+                      <th className="w-36 px-2 py-2 text-right">Amount (Rs.)</th>
+                      <th className="w-10 px-2 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {items.map((row, idx) => (
+                      <tr key={row.id} className="align-top">
+                        <td className="px-2 py-2 text-center font-mono text-xs text-slate-500">{idx + 1}</td>
+                        <td className="px-1.5 py-1.5">
+                          <Input
+                            aria-label={`Row ${idx + 1} drawing number`}
+                            value={row.dwg_no}
+                            onChange={(e) => updateRow(row.id, "dwg_no", e.target.value)}
+                            placeholder="CW-01"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <Input
+                            aria-label={`Row ${idx + 1} area`}
+                            value={row.area}
+                            onChange={(e) => updateRow(row.id, "area", e.target.value)}
+                            placeholder="Lobby"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <Input
+                            aria-label={`Row ${idx + 1} description`}
+                            value={row.description}
+                            onChange={(e) => updateRow(row.id, "description", e.target.value)}
+                            placeholder="Aluminium sliding window, 6mm tempered glass"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <Input
+                            aria-label={`Row ${idx + 1} unit`}
+                            list="prime-units"
+                            value={row.unit}
+                            onChange={(e) => updateRow(row.id, "unit", e.target.value)}
+                            placeholder="sqft"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <Input
+                            aria-label={`Row ${idx + 1} quantity`}
+                            type="text"
+                            inputMode="decimal"
+                            value={row.qty}
+                            onChange={(e) => updateRow(row.id, "qty", e.target.value)}
+                            className="text-right font-mono"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <Input
+                            aria-label={`Row ${idx + 1} rate`}
+                            type="text"
+                            inputMode="decimal"
+                            value={row.rate}
+                            onChange={(e) => updateRow(row.id, "rate", e.target.value)}
+                            placeholder="0.00"
+                            className="text-right font-mono"
+                          />
+                        </td>
+                        <td className="px-2 py-2.5 text-right font-mono text-xs font-semibold tabular-nums text-slate-900">
+                          {formatLKR(rowAmounts[idx] ?? "0.00")}
+                        </td>
+                        <td className="px-1 py-1.5 text-center">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Remove row ${idx + 1}`}
+                            disabled={items.length === 1}
+                            onClick={() => removeRow(row.id)}
+                            className="h-8 w-8 text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-200 bg-slate-50">
+                      <td colSpan={7} className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        Grand Total (LKR)
+                      </td>
+                      <td className="px-2 py-3 text-right font-mono text-sm font-bold tabular-nums text-slate-900">
+                        {formatLKR(detailedTotal)}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+                <datalist id="prime-units">
+                  <option value="sqft" />
+                  <option value="nos" />
+                  <option value="lm" />
+                  <option value="m²" />
+                  <option value="lot" />
+                  <option value="set" />
+                </datalist>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Terms & Milestones Preview */}
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">3. Additional Terms &amp; Notes</CardTitle>
+              <CardDescription>
+                Printed alongside Prime Aluminium&apos;s standard Terms &amp; Conditions on the A4 quotation sheet.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Textarea rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Payment Schedule (50 / 30 / 20)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Advance (50%)</span>
+                <span className="font-mono font-medium tabular-nums">{formatLKR(milestones.advance50)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Progress (30%)</span>
+                <span className="font-mono font-medium tabular-nums">{formatLKR(milestones.progress30)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Final (20%)</span>
+                <span className="font-mono font-medium tabular-nums">{formatLKR(milestones.final20)}</span>
+              </div>
+              <div className="flex justify-between border-t pt-2 font-semibold text-slate-900">
+                <span>Total</span>
+                <span className="font-mono tabular-nums">{formatLKR(previewTotal)}</span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="flex items-center justify-end gap-3">
+          <Link href="/quotations">
+            <Button type="button" variant="outline" disabled={submitting}>
+              Cancel
+            </Button>
+          </Link>
+          <Button type="submit" disabled={submitting}>
+            {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+            {mode === "quick_word" ? "Generate Quote Number" : "Save Quotation"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

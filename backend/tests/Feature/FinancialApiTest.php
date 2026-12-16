@@ -5,141 +5,332 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\Role;
+use App\Models\AuditLog;
 use App\Models\Customer;
+use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\NumberingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use LogicException;
 use Tests\TestCase;
 
-/** Requires MySQL (see phpunit.xml). Covers RBAC, numbering, payments and void rules. */
 class FinancialApiTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function user(Role $role): User
+    private function user(Role $role, bool $active = true): User
     {
-        $u = new User(['name' => $role->value, 'email' => "{$role->value}@t.lk", 'password' => 'secret-pass']);
-        $u->forceFill(['role' => $role, 'is_active' => true])->save();
+        $u = new User([
+            'name' => ucfirst($role->value),
+            'email' => $role->value.($active ? '' : '.inactive').'@primealuminium.lk',
+            'password' => 'Password#2026',
+        ]);
+        $u->forceFill(['role' => $role, 'is_active' => $active])->save();
 
         return $u;
     }
 
     /** @return array{0: \App\Models\Project, 1: Invoice} project + invoice of LKR 100,000.00 */
-    private function invoice(): array
+    private function createProjectAndInvoice(string $issueDate = '2026-01-10'): array
     {
         $n = app(NumberingService::class);
-        $c = Customer::create(['name' => 'Test Customer']);
-        $p = $n->createProject(['customer_id' => $c->id, 'title' => 'Test']);
-        $q = $n->createQuotation($p, ['issue_date' => '2026-01-10', 'status' => 'approved'], [
-            ['description' => 'Window', 'qty' => '10.00', 'rate' => '10000.00'],
+        $c = Customer::create(['name' => 'Ceylon Hospitality (Pvt) Ltd']);
+        $p = $n->createProject(['customer_id' => $c->id, 'title' => 'Curtain Wall']);
+        $q = $n->createQuotation($p, ['issue_date' => $issueDate, 'status' => 'approved'], [
+            ['description' => 'Curtain wall unit', 'qty' => '10.00', 'rate' => '10000.00'],
         ]);
+        $p->update(['total_value' => $q->total_amount]);
 
         return [$p, $n->convertToInvoice($q)];
     }
 
-    private function pay(Invoice $i, string $amount)
+    private function pay(Invoice $i, string $amount, string $milestone = 'custom')
     {
         return $this->postJson('/api/v1/payments', [
-            'project_id' => $i->project_id, 'invoice_id' => $i->id, 'milestone_type' => 'custom',
-            'amount' => $amount, 'payment_date' => now()->toDateString(), 'payment_method' => 'cash',
+            'project_id' => $i->project_id,
+            'invoice_id' => $i->id,
+            'milestone_type' => $milestone,
+            'amount' => $amount,
+            'payment_date' => now()->toDateString(),
+            'payment_method' => 'cash',
         ]);
     }
 
-    public function test_estimator_cannot_see_financials_or_dashboard(): void
+    public function test_quotation_qt_2026_001_converts_to_invoice_inv_2026_001_with_matching_sequence(): void
     {
-        [$p] = $this->invoice();
+        $owner = $this->user(Role::Owner);
+        $this->actingAs($owner, 'web');
+
+        $customer = Customer::create(['name' => 'Southern Heights']);
+        $project = app(NumberingService::class)->createProject([
+            'customer_id' => $customer->id,
+            'title' => 'Balcony Railings',
+        ]);
+
+        // Create itemized quotation via API (server computes total: 5 * 50000 = 250000.00)
+        $quoteRes = $this->postJson('/api/v1/quotations', [
+            'project_id' => $project->id,
+            'issue_date' => '2026-02-15',
+            'valid_until' => '2026-03-15',
+            'is_external_word' => false,
+            'status' => 'sent',
+            'items' => [
+                ['dwg_no' => 'BR-01', 'area' => 'L1', 'description' => 'Handrail', 'unit' => 'lm', 'qty' => '5.00', 'rate' => '50000.00'],
+            ],
+        ])->assertCreated();
+
+        $quoteId = $quoteRes->json('data.id');
+        $quoteRes->assertJsonPath('data.quote_number', 'QT-2026-001')
+            ->assertJsonPath('data.sequence_no', 1)
+            ->assertJsonPath('data.total_amount', '250000.00');
+
+        // Convert to invoice: preserves exact sequence_no (INV-2026-001), approves quote, confirms project
+        $invRes = $this->postJson("/api/v1/quotations/{$quoteId}/convert-to-invoice", [
+            'issue_date' => '2026-02-20',
+            'due_date' => '2026-03-22',
+        ])->assertCreated();
+
+        $invRes->assertJsonPath('data.invoice_number', 'INV-2026-001')
+            ->assertJsonPath('data.sequence_no', 1)
+            ->assertJsonPath('data.total_amount', '250000.00')
+            ->assertJsonPath('data.status', 'unpaid');
+
+        $this->assertSame('confirmed', $project->fresh()->status);
+        $this->assertSame('250000.00', (string) $project->fresh()->total_value);
+
+        // Second conversion must be rejected (1:1 quotation -> invoice integrity)
+        $this->postJson("/api/v1/quotations/{$quoteId}/convert-to-invoice")->assertStatus(422);
+    }
+
+    public function test_external_word_mode_quotation_and_validation(): void
+    {
+        $estimator = $this->user(Role::Estimator);
+        $this->actingAs($estimator, 'web');
+
+        $customer = Customer::create(['name' => 'Mr. Nimal Perera']);
+        $project = app(NumberingService::class)->createProject([
+            'customer_id' => $customer->id,
+            'title' => 'Residential Sliding Doors',
+        ]);
+
+        // Word mode works with lump-sum total_amount + scope_summary
+        $this->postJson('/api/v1/quotations', [
+            'project_id' => $project->id,
+            'issue_date' => '2026-03-01',
+            'is_external_word' => true,
+            'total_amount' => '450000.00',
+            'scope_summary' => 'Powder-coated sliding windows & patio doors.',
+        ])->assertCreated()
+            ->assertJsonPath('data.quote_number', 'QT-2026-001')
+            ->assertJsonPath('data.is_external_word', true)
+            ->assertJsonPath('data.total_amount', '450000.00');
+
+        $this->assertSame('Powder-coated sliding windows & patio doors.', $project->fresh()->scope_summary);
+
+        // Estimator cannot convert a quotation to an invoice (financial act => 403)
+        $quoteId = $project->quotations()->firstOrFail()->id;
+        $this->postJson("/api/v1/quotations/{$quoteId}/convert-to-invoice")->assertForbidden();
+    }
+
+    public function test_payment_updates_invoice_balance_blocks_overpayment_and_locks_receipt_amount(): void
+    {
+        [, $inv] = $this->createProjectAndInvoice();
+        $this->actingAs($this->user(Role::Accountant), 'web');
+
+        // 50% advance payment
+        $first = $this->pay($inv, '50000.00', 'advance_50')
+            ->assertCreated()
+            ->assertJsonPath('data.receipt_number', 'REC-'.now()->year.'-001')
+            ->assertJsonPath('data.amount', '50000.00');
+
+        $this->assertSame('partial', $inv->fresh()->status);
+        $this->assertSame('50000.00', (string) $inv->fresh()->paid_amount);
+
+        // Overpayment and zero/negative amounts blocked
+        $this->pay($inv, '50000.01')->assertStatus(422);
+        $this->pay($inv, '0.00')->assertStatus(422);
+
+        // Exact remaining balance marks invoice paid
+        $this->pay($inv, '50000.00', 'final_20')
+            ->assertCreated()
+            ->assertJsonPath('data.receipt_number', 'REC-'.now()->year.'-002');
+        $this->assertSame('paid', $inv->fresh()->status);
+        $this->assertSame('100000.00', (string) $inv->fresh()->paid_amount);
+
+        // Receipt cannot be edited or deleted via HTTP (no routes => 405)
+        $receiptId = $first->json('data.id');
+        $this->putJson("/api/v1/payments/{$receiptId}", ['amount' => '1.00'])->assertStatus(405);
+        $this->patchJson("/api/v1/payments/{$receiptId}", ['amount' => '1.00'])->assertStatus(405);
+        $this->deleteJson("/api/v1/payments/{$receiptId}")->assertStatus(405);
+
+        // Receipt `amount` is locked even at Eloquent model level
+        $payment = Payment::findOrFail($receiptId);
+        $this->assertThrows(function () use ($payment) {
+            $payment->amount = '1.00';
+            $payment->save();
+        }, LogicException::class);
+
+        // Financial records can NEVER be hard-deleted
+        $this->assertThrows(fn () => $payment->forceDelete(), LogicException::class);
+    }
+
+    public function test_estimator_role_receives_403_and_stripped_profit_fields(): void
+    {
+        [$project, $invoice] = $this->createProjectAndInvoice();
         $this->actingAs($this->user(Role::Estimator), 'web');
 
+        // Financial endpoints must return 403 Forbidden
         $this->getJson('/api/v1/dashboard')->assertForbidden();
+        $this->getJson('/api/v1/invoices')->assertForbidden();
+        $this->getJson("/api/v1/invoices/{$invoice->id}")->assertForbidden();
         $this->getJson('/api/v1/payments')->assertForbidden();
         $this->getJson('/api/v1/expenses')->assertForbidden();
+        $this->getJson('/api/v1/audit-logs')->assertForbidden();
 
-        $row = $this->getJson('/api/v1/projects')->assertOk()->json('data.0');
-        $this->assertArrayNotHasKey('net_profit', $row);
-        $this->assertArrayNotHasKey('total_expenses', $row);
-        $this->assertArrayNotHasKey('pending_receivable', $row);
-    }
+        // Project list and detail must omit profit/financial keys completely
+        $listRow = $this->getJson('/api/v1/projects')->assertOk()->json('data.0');
+        $showRow = $this->getJson("/api/v1/projects/{$project->id}")->assertOk()->json('data');
 
-    public function test_accountant_sees_profit_and_dashboard(): void
-    {
-        $this->invoice();
-        $this->actingAs($this->user(Role::Accountant), 'web');
-
-        $this->getJson('/api/v1/dashboard')->assertOk()->assertJsonPath('data.overall_receivables.total_pending', '100000.00');
-        $this->getJson('/api/v1/projects')->assertOk()->assertJsonStructure(['data' => [['net_profit', 'pending_receivable']]]);
-    }
-
-    public function test_invoice_reuses_quotation_sequence_number(): void
-    {
-        [, $invoice] = $this->invoice();
-        $this->assertSame('INV-2026-001', $invoice->invoice_number);
-        $this->assertSame('QT-2026-001', $invoice->quotation->quote_number);
-    }
-
-    public function test_payment_updates_invoice_and_blocks_overpayment(): void
-    {
-        [, $inv] = $this->invoice();
-        $this->actingAs($this->user(Role::Accountant), 'web');
-
-        $this->pay($inv, '40000.00')->assertCreated()->assertJsonPath('data.receipt_number', 'REC-'.now()->year.'-001');
-        $this->assertSame('partial', $inv->fresh()->status);
-
-        $this->pay($inv, '60000.01')->assertStatus(422);        // overpayment
-        $this->pay($inv, '0.00')->assertStatus(422);            // min:0.01
-        $this->pay($inv, '60000.00')->assertCreated();
-        $this->assertSame('paid', $inv->fresh()->status);
-    }
-
-    public function test_void_requires_reason_and_restores_balance(): void
-    {
-        [, $inv] = $this->invoice();
-        $this->actingAs($this->user(Role::Owner), 'web');
-        $id = $this->pay($inv, '50000.00')->json('data.id');
-
-        $this->postJson("/api/v1/payments/$id/void", [])->assertStatus(422);
-        $this->postJson("/api/v1/payments/$id/void", ['void_reason' => 'Cheque bounced'])->assertOk();
-
-        $this->assertSame('0.00', (string) $inv->fresh()->paid_amount);
-        $this->assertSame('unpaid', $inv->fresh()->status);
-        $this->postJson("/api/v1/payments/$id/void", ['void_reason' => 'Again again'])->assertStatus(422);
-    }
-
-    public function test_receipts_cannot_be_edited_or_deleted(): void
-    {
-        [, $inv] = $this->invoice();
-        $this->actingAs($this->user(Role::Owner), 'web');
-        $id = $this->pay($inv, '1000.00')->json('data.id');
-
-        $this->putJson("/api/v1/payments/$id", ['amount' => '1.00'])->assertStatus(405);
-        $this->deleteJson("/api/v1/payments/$id")->assertStatus(405);
-
-        $this->expectException(\LogicException::class);
-        $p = Payment::findOrFail($id);
-        $p->amount = '1.00';
-        $p->save();
-    }
-
-    public function test_convert_endpoint_approves_and_confirms_project(): void
-    {
-        $n = app(NumberingService::class);
-        $p = $n->createProject(['customer_id' => Customer::create(['name' => 'C'])->id, 'title' => 'T']);
-        $q = $n->createQuotation($p, ['issue_date' => '2026-02-01', 'is_external_word' => true, 'total_amount' => '250000.00'], []);
-        $this->actingAs($this->user(Role::Owner), 'web');
-
-        $this->postJson("/api/v1/quotations/{$q->id}/convert-to-invoice")
-            ->assertCreated()->assertJsonPath('data.invoice_number', 'INV-2026-001')->assertJsonPath('data.total_amount', '250000.00');
-        $this->assertSame('confirmed', $p->fresh()->status);
-        $this->assertSame('approved', $q->fresh()->status);
-        $this->postJson("/api/v1/quotations/{$q->id}/convert-to-invoice")->assertStatus(422);
-    }
-
-    public function test_login_is_throttled_after_five_attempts(): void
-    {
-        for ($i = 0; $i < 5; $i++) {
-            $this->postJson('/api/v1/login', ['email' => 'x@y.lk', 'password' => 'bad'])->assertStatus(422);
+        foreach ([$listRow, $showRow] as $row) {
+            $this->assertArrayNotHasKey('net_profit', $row);
+            $this->assertArrayNotHasKey('total_expenses', $row);
+            $this->assertArrayNotHasKey('paid_amount', $row);
+            $this->assertArrayNotHasKey('pending_receivable', $row);
         }
-        $this->postJson('/api/v1/login', ['email' => 'x@y.lk', 'password' => 'bad'])->assertStatus(429);
+    }
+
+    public function test_accountant_sees_dashboard_and_profit_but_not_owner_audit_logs(): void
+    {
+        $this->createProjectAndInvoice();
+        $this->actingAs($this->user(Role::Accountant), 'web');
+
+        $this->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.overall_receivables.total_pending', '100000.00')
+            ->assertJsonStructure([
+                'data' => [
+                    'collected_this_month',
+                    'active_projects_count',
+                    'overall_receivables' => ['total_pending', 'by_client', 'by_project'],
+                    'total_revenue',
+                    'total_expenses',
+                    'net_profit',
+                    'project_profitability',
+                ],
+            ]);
+
+        $this->getJson('/api/v1/projects')
+            ->assertOk()
+            ->assertJsonStructure(['data' => [['net_profit', 'total_expenses', 'paid_amount', 'pending_receivable']]]);
+
+        // Audit logs are strictly owner-only
+        $this->getJson('/api/v1/audit-logs')->assertForbidden();
+    }
+
+    public function test_audit_logs_record_every_financial_creation_and_void_action(): void
+    {
+        [$project, $invoice] = $this->createProjectAndInvoice();
+        $owner = $this->user(Role::Owner);
+        $this->actingAs($owner, 'web');
+
+        // 1. Invoice creation was logged
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'created',
+            'model_type' => Invoice::class,
+            'model_id' => $invoice->id,
+        ]);
+
+        // 2. Payment creation is logged with user_id & ip_address
+        $paymentId = $this->pay($invoice, '40000.00', 'advance_50')->assertCreated()->json('data.id');
+        $payCreateLog = AuditLog::where('model_type', Payment::class)
+            ->where('model_id', $paymentId)
+            ->where('action', 'created')
+            ->first();
+        $this->assertNotNull($payCreateLog);
+        $this->assertSame($owner->id, $payCreateLog->user_id);
+        $this->assertNotEmpty($payCreateLog->ip_address);
+        $this->assertSame('40000.00', (string) ($payCreateLog->new_values['amount'] ?? ''));
+
+        // 3. Voiding payment requires reason, restores invoice balance, and logs 'voided' with old/new values
+        $this->postJson("/api/v1/payments/{$paymentId}/void", [])->assertStatus(422);
+        $this->postJson("/api/v1/payments/{$paymentId}/void", ['void_reason' => 'Cheque returned unpaid'])->assertOk();
+
+        $this->assertSame('0.00', (string) $invoice->fresh()->paid_amount);
+        $this->assertSame('unpaid', $invoice->fresh()->status);
+
+        $payVoidLog = AuditLog::where('model_type', Payment::class)
+            ->where('model_id', $paymentId)
+            ->where('action', 'voided')
+            ->first();
+        $this->assertNotNull($payVoidLog);
+        $this->assertSame($owner->id, $payVoidLog->user_id);
+        $this->assertSame('valid', $payVoidLog->old_values['status'] ?? null);
+        $this->assertSame('void', $payVoidLog->new_values['status'] ?? null);
+        $this->assertSame('Cheque returned unpaid', $payVoidLog->new_values['void_reason'] ?? null);
+
+        // 4. Expense creation and voiding are both logged
+        $expenseId = $this->postJson('/api/v1/expenses', [
+            'project_id' => $project->id,
+            'category' => 'material',
+            'vendor_or_worker' => 'Alumex PLC',
+            'bill_no' => 'ALX-9901',
+            'amount' => '25000.00',
+            'expense_date' => now()->toDateString(),
+        ])->assertCreated()->json('data.id');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'created',
+            'model_type' => Expense::class,
+            'model_id' => $expenseId,
+        ]);
+
+        $this->postJson("/api/v1/expenses/{$expenseId}/void", ['void_reason' => 'Duplicate supplier bill'])->assertOk();
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'voided',
+            'model_type' => Expense::class,
+            'model_id' => $expenseId,
+        ]);
+
+        // 5. Owner can read audit logs via API
+        $this->getJson('/api/v1/audit-logs')->assertOk()->assertJsonStructure(['data' => [['action', 'model_short', 'ip_address']]]);
+
+        // 6. Audit logs themselves are strictly immutable / append-only
+        $this->assertThrows(fn () => $payVoidLog->update(['action' => 'tampered']), LogicException::class);
+        $this->assertThrows(fn () => $payVoidLog->delete(), LogicException::class);
+    }
+
+    public function test_login_is_throttled_after_five_attempts_and_blocks_inactive_users(): void
+    {
+        $inactive = $this->user(Role::Owner, false);
+        $this->postJson('/api/v1/login', ['email' => $inactive->email, 'password' => 'Password#2026'])
+            ->assertStatus(422);
+
+        for ($i = 0; $i < 4; $i++) {
+            $this->postJson('/api/v1/login', ['email' => 'nobody@primealuminium.lk', 'password' => 'wrong'])
+                ->assertStatus(422);
+        }
+
+        // 6th attempt within 1 minute hits throttle:5,1 => 429 Too Many Requests
+        $this->postJson('/api/v1/login', ['email' => 'nobody@primealuminium.lk', 'password' => 'wrong'])
+            ->assertStatus(429);
+    }
+
+    public function test_database_seeder_creates_three_users_and_consistent_sample_data(): void
+    {
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+
+        $this->assertDatabaseHas('users', ['email' => 'owner@primealuminium.lk', 'role' => 'owner']);
+        $this->assertDatabaseHas('users', ['email' => 'accounts@primealuminium.lk', 'role' => 'accountant']);
+        $this->assertDatabaseHas('users', ['email' => 'staff@primealuminium.lk', 'role' => 'estimator']);
+
+        // Sample quotation QT-2026-001 converted cleanly to INV-2026-001 with matching sequence_no
+        $this->assertDatabaseHas('quotations', ['quote_number' => 'QT-2026-001', 'sequence_no' => 1]);
+        $this->assertDatabaseHas('invoices', ['invoice_number' => 'INV-2026-001', 'sequence_no' => 1, 'status' => 'partial']);
+        $this->assertDatabaseHas('invoices', ['invoice_number' => 'INV-2026-003', 'sequence_no' => 3, 'status' => 'paid']);
+        $this->assertDatabaseHas('payments', ['receipt_number' => 'REC-'.now()->year.'-001', 'status' => 'valid']);
     }
 }

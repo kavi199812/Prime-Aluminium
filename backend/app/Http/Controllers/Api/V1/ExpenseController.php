@@ -23,6 +23,7 @@ class ExpenseController extends Controller
 
         return ExpenseResource::collection(
             Expense::query()
+                ->with('project.customer')
                 ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
                 ->when($request->query('category'), fn ($q, $c) => $q->where('category', $c))
                 ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))

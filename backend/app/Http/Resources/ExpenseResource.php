@@ -23,6 +23,7 @@ class ExpenseResource extends JsonResource
             'expense_date' => $this->expense_date?->toDateString(),
             'status' => $this->status,
             'void_reason' => $this->void_reason,
+            'project' => ProjectResource::make($this->whenLoaded('project')),
         ];
     }
 }

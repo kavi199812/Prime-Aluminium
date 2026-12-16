@@ -23,6 +23,7 @@ class PaymentController extends Controller
 
         return PaymentResource::collection(
             Payment::query()
+                ->with(['invoice', 'project.customer'])
                 ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
                 ->when($request->query('invoice_id'), fn ($q, $i) => $q->where('invoice_id', $i))
                 ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
@@ -41,13 +42,13 @@ class PaymentController extends Controller
     {
         $this->authorize('view', $payment);
 
-        return PaymentResource::make($payment->load('invoice'));
+        return PaymentResource::make($payment->load(['invoice', 'project.customer']));
     }
 
     public function void(VoidRecordRequest $request, Payment $payment, NumberingService $numbering): PaymentResource
     {
         $payment = $numbering->voidPayment($payment, $request->validated('void_reason'));
 
-        return PaymentResource::make($payment->load('invoice'));
+        return PaymentResource::make($payment->load(['invoice', 'project.customer']));
     }
 }

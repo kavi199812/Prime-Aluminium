@@ -20,7 +20,7 @@ class UpdateQuotationRequest extends FormRequest
         return [
             'valid_until' => ['sometimes', 'nullable', 'date'],
             'terms_conditions' => ['sometimes', 'nullable', 'string', 'max:10000'],
-            'status' => ['sometimes', Rule::in(['draft', 'sent', 'rejected'])],
+            'status' => ['sometimes', Rule::in(['draft', 'sent', 'approved', 'rejected'])],
         ];
     }
 }

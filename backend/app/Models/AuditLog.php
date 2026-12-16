@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
 /** Append-only. Never update or delete audit records. */
@@ -17,6 +18,11 @@ class AuditLog extends Model
     protected function casts(): array
     {
         return ['old_values' => 'array', 'new_values' => 'array'];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     protected static function booted(): void

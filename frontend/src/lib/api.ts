@@ -1,43 +1,60 @@
+import axios, { AxiosError } from "axios";
+
 /**
- * Single API client. Sanctum stateful SPA cookie auth:
- *  - cookies only (credentials: "include"); NEVER store tokens in localStorage/sessionStorage
- *  - CSRF: fetch /sanctum/csrf-cookie, echo XSRF-TOKEN cookie in X-XSRF-TOKEN header
+ * Single API client for Laravel Sanctum stateful SPA auth.
+ *  - withCredentials: send/receive the HttpOnly session cookie
+ *  - withXSRFToken: axios copies the XSRF-TOKEN cookie into X-XSRF-TOKEN on every request
+ *  - NEVER store tokens in localStorage/sessionStorage.
  */
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-function readXsrf(): string | undefined {
-  const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : undefined;
-}
+export const api = axios.create({
+  baseURL: `${API_ORIGIN}/api/v1`,
+  withCredentials: true,
+  withXSRFToken: true,
+  xsrfCookieName: "XSRF-TOKEN",
+  xsrfHeaderName: "X-XSRF-TOKEN",
+  headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+});
 
-export class ApiError extends Error {
-  constructor(public status: number, public body: unknown) {
-    super(`API error ${status}`);
-  }
-}
-
+/** Must be called once before login (and any state-changing call after a session reset). */
 export async function ensureCsrf(): Promise<void> {
-  await fetch(`${BASE}/sanctum/csrf-cookie`, { credentials: "include" });
+  await axios.get(`${API_ORIGIN}/sanctum/csrf-cookie`, { withCredentials: true });
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = (init.method ?? "GET").toUpperCase();
-  if (method !== "GET" && !readXsrf()) await ensureCsrf();
+// Session expired mid-use -> back to login (the auth bootstrap calls /me and /login are excluded).
+api.interceptors.response.use(
+  (r) => r,
+  (error: AxiosError) => {
+    const url = error.config?.url ?? "";
+    const isAuthCall = url.includes("/me") || url.includes("/login");
+    if (
+      typeof window !== "undefined" &&
+      error.response?.status === 401 &&
+      !isAuthCall &&
+      window.location.pathname !== "/login"
+    ) {
+      window.location.assign("/login");
+    }
+    return Promise.reject(error);
+  },
+);
 
-  const res = await fetch(`${BASE}/api/v1${path}`, {
-    ...init,
-    method,
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-Requested-With": "XMLHttpRequest",
-      ...(method !== "GET" ? { "X-XSRF-TOKEN": readXsrf() ?? "" } : {}),
-      ...init.headers,
-    },
-  });
+interface LaravelErrorBody {
+  message?: string;
+  errors?: Record<string, string[]>;
+}
 
-  const body = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, body);
-  return body as T;
+/** Turns any thrown error into a safe, human-readable message. */
+export function getErrorMessage(error: unknown): string {
+  if (axios.isAxiosError<LaravelErrorBody>(error)) {
+    const status = error.response?.status;
+    if (!error.response) return "Cannot reach the server. Check your connection and try again.";
+    if (status === 429) return "Too many attempts. Please wait a minute and try again.";
+    if (status === 403) return "You do not have permission to perform this action.";
+    if (status === 419) return "Your session expired. Please refresh the page and try again.";
+    const first = error.response.data?.errors && Object.values(error.response.data.errors)[0]?.[0];
+    return first ?? error.response.data?.message ?? "Something went wrong. Please try again.";
+  }
+  return "Something went wrong. Please try again.";
 }

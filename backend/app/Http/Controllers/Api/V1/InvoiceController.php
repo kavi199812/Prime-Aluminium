@@ -19,6 +19,7 @@ class InvoiceController extends Controller
 
         return InvoiceResource::collection(
             Invoice::query()
+                ->with(['project.customer', 'quotation'])
                 ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
                 ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
                 ->latest('id')->paginate(25)
@@ -29,6 +30,6 @@ class InvoiceController extends Controller
     {
         $this->authorize('view', $invoice);
 
-        return InvoiceResource::make($invoice->load('payments'));
+        return InvoiceResource::make($invoice->load(['payments', 'project.customer', 'quotation.items']));
     }
 }

@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, FolderKanban, Loader2, Plus, Search } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { api, getErrorMessage } from "@/lib/api";
+import { formatLKR } from "@/lib/formatters";
+import type { PaginatedResponse, Project, ProjectStatus } from "@/types/models";
+
+const STATUS_STYLE: Record<ProjectStatus, { label: string; className: string }> = {
+  quoted: { label: "Quoted", className: "bg-slate-100 text-slate-700 border-slate-200" },
+  confirmed: { label: "Confirmed", className: "bg-sky-50 text-sky-700 border-sky-200" },
+  in_progress: { label: "In Progress", className: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  completed: { label: "Completed", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  cancelled: { label: "Cancelled", className: "bg-red-50 text-red-700 border-red-200" },
+};
+
+export default function ProjectsPage() {
+  const { user } = useAuth();
+  const canViewFinancials = user?.permissions.view_financials ?? false;
+  const canCreate = user?.role === "owner" || user?.role === "estimator";
+
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
+      const res = await api.get<PaginatedResponse<Project>>("/projects", { params });
+      setProjects(res.data.data);
+    } catch (e) {
+      setError(getErrorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter((p) => {
+      const hay = [p.project_code, p.title, p.customer?.name].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+  }, [projects, search]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Projects</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Track fabrication projects, milestone payments, and project-level costing.
+          </p>
+        </div>
+        {canCreate && (
+          <Link href="/quotations/new">
+            <Button>
+              <Plus className="mr-2 h-4 w-4" aria-hidden />
+              New Project &amp; Quote
+            </Button>
+          </Link>
+        )}
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" aria-hidden />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search code, project title, or customer…"
+                className="pl-8"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(["all", "quoted", "confirmed", "in_progress", "completed", "cancelled"] as const).map((st) => (
+                <Button
+                  key={st}
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === st ? "default" : "outline"}
+                  onClick={() => setStatusFilter(st)}
+                  className="capitalize"
+                >
+                  {st.replace("_", " ")}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            {loading ? (
+              <div className="flex items-center justify-center py-14 text-slate-500">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden />
+                Loading projects…
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="py-14 text-center">
+                <FolderKanban className="mx-auto h-9 w-9 text-slate-300" aria-hidden />
+                <p className="mt-2 text-sm font-medium text-slate-700">No projects found</p>
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <th className="py-2.5 pr-4">Code</th>
+                    <th className="py-2.5 pr-4">Project &amp; Customer</th>
+                    <th className="py-2.5 pr-4">Status</th>
+                    <th className="py-2.5 pr-4 text-right">Project Value</th>
+                    {canViewFinancials && (
+                      <>
+                        <th className="py-2.5 pr-4 text-right">Paid</th>
+                        <th className="py-2.5 pr-4 text-right">Pending</th>
+                        <th className="py-2.5 pr-4 text-right">Expenses</th>
+                        <th className="py-2.5 pr-4 text-right">Net Profit</th>
+                      </>
+                    )}
+                    <th className="py-2.5 text-right">Open</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map((p) => {
+                    const st = STATUS_STYLE[p.status];
+                    const negProfit = p.net_profit?.startsWith("-") ?? false;
+                    return (
+                      <tr key={p.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-4 align-top font-mono text-xs font-semibold text-slate-900">
+                          <Link href={`/projects/${p.id}`} className="hover:underline">
+                            {p.project_code}
+                          </Link>
+                        </td>
+                        <td className="py-3 pr-4 align-top">
+                          <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-sky-700">
+                            {p.title}
+                          </Link>
+                          <div className="text-xs text-slate-500">{p.customer?.name ?? "—"}</div>
+                        </td>
+                        <td className="py-3 pr-4 align-top">
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${st.className}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 align-top text-right font-mono text-xs font-medium tabular-nums text-slate-900">
+                          {formatLKR(p.total_value)}
+                        </td>
+                        {canViewFinancials && (
+                          <>
+                            <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-emerald-700">
+                              {formatLKR(p.paid_amount)}
+                            </td>
+                            <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-amber-700">
+                              {formatLKR(p.pending_receivable)}
+                            </td>
+                            <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-slate-700">
+                              {formatLKR(p.total_expenses)}
+                            </td>
+                            <td
+                              className={`py-3 pr-4 align-top text-right font-mono text-xs font-semibold tabular-nums ${
+                                negProfit ? "text-red-600" : "text-emerald-700"
+                              }`}
+                            >
+                              {formatLKR(p.net_profit)}
+                            </td>
+                          </>
+                        )}
+                        <td className="py-3 align-top text-right">
+                          <Link href={`/projects/${p.id}`}>
+                            <Button size="sm" variant="outline">
+                              Hub
+                              <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />
+                            </Button>
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
