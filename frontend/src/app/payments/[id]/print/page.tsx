@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Printer } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatLKR } from "@/lib/formatters";
@@ -126,9 +127,7 @@ export default function PaymentReceiptPrintPage() {
         <header className="border-b-2 border-slate-900 pb-4">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-slate-900 text-white">
-                <span className="font-mono text-lg font-black tracking-tighter">PA</span>
-              </div>
+              <BrandLogo size="md" className="rounded-md bg-slate-900 shadow-none" />
               <div>
                 <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
                   Prime Aluminium (Pvt) Ltd.
@@ -212,7 +211,9 @@ export default function PaymentReceiptPrintPage() {
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Payment Towards</p>
-              <p className="mt-0.5 text-sm font-bold text-slate-900">{MILESTONE_LABEL[payment.milestone_type]}</p>
+              <p className="mt-0.5 text-sm font-bold text-slate-900">
+                {payment.milestone_label || MILESTONE_LABEL[payment.milestone_type]}
+              </p>
               <p className="mt-2 text-xs text-slate-700">
                 <span className="font-semibold text-slate-600">Amount in Words: </span>
                 <span className="italic">{amountToWordsLKR(payment.amount)}</span>

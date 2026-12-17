@@ -12,9 +12,11 @@ import {
   Plus,
   Printer,
   Receipt,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { MilestonesEditor } from "@/components/milestones-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,7 +25,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatLKR } from "@/lib/formatters";
-import { suggestedMilestoneAmount, sumAmounts, toCents } from "@/lib/money";
+import {
+  calculateStageAmount,
+  DEFAULT_MILESTONES,
+  sumAmounts,
+  toCents,
+  type MilestoneStageDef,
+} from "@/lib/money";
 import type {
   Expense,
   ExpenseCategory,
@@ -53,6 +61,9 @@ const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   material: "Material",
   labor: "Labor",
   transport: "Transport",
+  salary: "Salary",
+  utilities: "Utilities",
+  rent: "Rent",
   other: "Other",
 };
 
@@ -113,12 +124,19 @@ export default function ProjectDetailsHubPage() {
   // Record Payment modal
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [payInvoiceId, setPayInvoiceId] = useState<string>("");
-  const [payMilestone, setPayMilestone] = useState<MilestoneType>("advance_50");
+  // selectedStageIdx: index into projectStages, or "custom"
+  const [selectedStageIdx, setSelectedStageIdx] = useState<number | "custom">(0);
+  const [customStageLabel, setCustomStageLabel] = useState<string>("");
   const [payAmount, setPayAmount] = useState<string>("");
   const [payDate, setPayDate] = useState<string>(todayIso());
   const [payMethod, setPayMethod] = useState<PaymentMethod>("bank_transfer");
   const [payRef, setPayRef] = useState<string>("");
   const [savingPayment, setSavingPayment] = useState(false);
+
+  // Configure Milestone Stages modal / inline editor
+  const [editingStages, setEditingStages] = useState(false);
+  const [draftStages, setDraftStages] = useState<MilestoneStageDef[]>(DEFAULT_MILESTONES);
+  const [savingStages, setSavingStages] = useState(false);
 
   // Add Expense form
   const [expCategory, setExpCategory] = useState<ExpenseCategory>("material");
@@ -167,6 +185,11 @@ export default function ProjectDetailsHubPage() {
     void load();
   }, [load]);
 
+  const projectStages = useMemo<MilestoneStageDef[]>(
+    () => (project?.payment_milestones && project.payment_milestones.length > 0 ? project.payment_milestones : DEFAULT_MILESTONES),
+    [project?.payment_milestones],
+  );
+
   const payableInvoices = useMemo(
     () => invoices.filter((inv) => inv.status === "unpaid" || inv.status === "partial"),
     [invoices],
@@ -177,35 +200,34 @@ export default function ProjectDetailsHubPage() {
     [invoices, payInvoiceId],
   );
 
-  const computeSuggested = useCallback(
-    (invoiceIdStr: string, milestone: MilestoneType, currentInvoices: Invoice[], proj: Project | null) => {
+  const computeStageSuggested = useCallback(
+    (invoiceIdStr: string, stageIdx: number | "custom", stages: MilestoneStageDef[], currentInvoices: Invoice[], proj: Project | null) => {
+      if (stageIdx === "custom") return "";
+      const stage = stages[stageIdx];
+      if (!stage) return "";
       const inv = currentInvoices.find((i) => String(i.id) === invoiceIdStr) ?? null;
       const baseTotal = inv?.total_amount ?? proj?.total_value ?? "0.00";
-      return suggestedMilestoneAmount(baseTotal, milestone, inv?.outstanding ?? null);
+      return calculateStageAmount(baseTotal, stage.percentage, inv?.outstanding ?? null);
     },
     [],
   );
 
   const openPaymentModal = useCallback(() => {
     const defaultInv = payableInvoices[0] ? String(payableInvoices[0].id) : "";
-    // Suggest the next logical milestone based on valid payments already recorded
-    const validMilestones = new Set(payments.filter((p) => p.status === "valid").map((p) => p.milestone_type));
-    const nextMilestone: MilestoneType = !validMilestones.has("advance_50")
-      ? "advance_50"
-      : !validMilestones.has("progress_30")
-        ? "progress_30"
-        : !validMilestones.has("final_20")
-          ? "final_20"
-          : "custom";
+    const validCount = payments.filter((p) => p.status === "valid").length;
+    const nextIdx: number | "custom" = validCount < projectStages.length ? validCount : "custom";
 
     setPayInvoiceId(defaultInv);
-    setPayMilestone(nextMilestone);
-    setPayAmount(computeSuggested(defaultInv, nextMilestone, invoices, project));
+    setSelectedStageIdx(nextIdx);
+    setCustomStageLabel("");
+    setPayAmount(computeStageSuggested(defaultInv, nextIdx, projectStages, invoices, project));
     setPayDate(todayIso());
     setPayMethod("bank_transfer");
     setPayRef("");
+    setEditingStages(false);
+    setDraftStages(projectStages.map((s) => ({ ...s })));
     setPayModalOpen(true);
-  }, [payableInvoices, payments, computeSuggested, invoices, project]);
+  }, [payableInvoices, payments, projectStages, computeStageSuggested, invoices, project]);
 
   // Honor deep link from Dashboard (?tab=payments&action=record)
   useEffect(() => {
@@ -217,17 +239,47 @@ export default function ProjectDetailsHubPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, project?.id]);
 
-  function handleMilestoneChange(next: MilestoneType) {
-    setPayMilestone(next);
-    if (next !== "custom") {
-      setPayAmount(computeSuggested(payInvoiceId, next, invoices, project));
+  function handleStageSelect(nextIdx: number | "custom") {
+    setSelectedStageIdx(nextIdx);
+    if (nextIdx !== "custom") {
+      setPayAmount(computeStageSuggested(payInvoiceId, nextIdx, projectStages, invoices, project));
     }
   }
 
   function handleInvoiceSelect(nextInvoiceId: string) {
     setPayInvoiceId(nextInvoiceId);
-    if (payMilestone !== "custom") {
-      setPayAmount(computeSuggested(nextInvoiceId, payMilestone, invoices, project));
+    if (selectedStageIdx !== "custom") {
+      setPayAmount(computeStageSuggested(nextInvoiceId, selectedStageIdx, projectStages, invoices, project));
+    }
+  }
+
+  async function handleSaveStages() {
+    if (!project) return;
+    setError(null);
+    const totalPct = Math.round(draftStages.reduce((acc, s) => acc + (Number(s.percentage) || 0), 0) * 100) / 100;
+    if (Math.abs(totalPct - 100) >= 0.005) {
+      setError(`Stage percentages must total 100% (currently ${totalPct}%).`);
+      return;
+    }
+    setSavingStages(true);
+    try {
+      const cleaned = draftStages.map((s) => ({
+        label: s.label.trim(),
+        percentage: Number(s.percentage),
+        description: s.description?.trim() || null,
+      }));
+      const res = await api.patch<{ data: Project }>(`/projects/${project.id}/milestones`, {
+        payment_milestones: cleaned,
+      });
+      setProject((prev) => (prev ? { ...prev, payment_milestones: res.data.data.payment_milestones } : prev));
+      setEditingStages(false);
+      setSelectedStageIdx(0);
+      setPayAmount(computeStageSuggested(payInvoiceId, 0, cleaned, invoices, project));
+      setBanner({ text: `Updated project payment schedule to ${cleaned.length} stage(s).` });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSavingStages(false);
     }
   }
 
@@ -253,12 +305,27 @@ export default function ProjectDetailsHubPage() {
       return;
     }
 
+    // Derive legacy enum value + exact custom milestone label for receipts & audit trail
+    let milestoneType: MilestoneType = "custom";
+    let milestoneLabel: string | null = customStageLabel.trim() || null;
+
+    if (selectedStageIdx !== "custom") {
+      const stage = projectStages[selectedStageIdx];
+      if (stage) {
+        milestoneLabel = `${stage.label} (${stage.percentage}%)`;
+        if (projectStages.length === 3 && selectedStageIdx === 0 && stage.percentage === 50) milestoneType = "advance_50";
+        else if (projectStages.length === 3 && selectedStageIdx === 1 && stage.percentage === 30) milestoneType = "progress_30";
+        else if (projectStages.length === 3 && selectedStageIdx === 2 && stage.percentage === 20) milestoneType = "final_20";
+      }
+    }
+
     setSavingPayment(true);
     try {
       const res = await api.post<{ data: Payment }>("/payments", {
         project_id: project.id,
         invoice_id: payInvoiceId ? Number(payInvoiceId) : null,
-        milestone_type: payMilestone,
+        milestone_type: milestoneType,
+        milestone_label: milestoneLabel,
         amount: payAmount.trim(),
         payment_date: payDate,
         payment_method: payMethod,
@@ -395,7 +462,7 @@ export default function ProjectDetailsHubPage() {
 
         <div className="flex flex-wrap gap-2">
           {quotations[0] && (
-            <Link href={`/quotations/${quotations[0].id}/print`}>
+            <Link href={`/quotations/${quotations[0].id}/print`} target="_blank" rel="noopener noreferrer">
               <Button variant="outline" size="sm">
                 <FileText className="mr-1.5 h-4 w-4" aria-hidden />
                 {quotations[0].quote_number}
@@ -403,7 +470,7 @@ export default function ProjectDetailsHubPage() {
             </Link>
           )}
           {canViewFinancials && invoices[0] && (
-            <Link href={`/invoices/${invoices[0].id}/print`}>
+            <Link href={`/invoices/${invoices[0].id}/print`} target="_blank" rel="noopener noreferrer">
               <Button variant="outline" size="sm">
                 <Printer className="mr-1.5 h-4 w-4" aria-hidden />
                 {invoices[0].invoice_number}
@@ -427,7 +494,7 @@ export default function ProjectDetailsHubPage() {
           <span>{banner.text}</span>
           <div className="flex items-center gap-2">
             {banner.receiptId && (
-              <Link href={`/payments/${banner.receiptId}/print`}>
+              <Link href={`/payments/${banner.receiptId}/print`} target="_blank" rel="noopener noreferrer">
                 <Button size="sm" variant="outline" className="border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100">
                   <Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                   Print {banner.receiptNumber}
@@ -482,19 +549,19 @@ export default function ProjectDetailsHubPage() {
       {/* Financial Tabs (owner & accountant only; backend also enforces 403 for estimators) */}
       {canViewFinancials ? (
         <div className="space-y-4">
-          <div role="tablist" aria-label="Project financial tabs" className="flex border-b border-slate-200">
+          <div role="tablist" aria-label="Project financial tabs" className="inline-flex rounded-xl bg-[#F4F5F8] p-1">
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === "payments"}
               onClick={() => setActiveTab("payments")}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
                 activeTab === "payments"
-                  ? "border-slate-900 text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
-              <Receipt className="h-4 w-4" aria-hidden />
+              <Receipt className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
               Milestone Payments ({payments.length})
             </button>
             <button
@@ -502,13 +569,13 @@ export default function ProjectDetailsHubPage() {
               role="tab"
               aria-selected={activeTab === "expenses"}
               onClick={() => setActiveTab("expenses")}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
                 activeTab === "expenses"
-                  ? "border-slate-900 text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
-              <Banknote className="h-4 w-4" aria-hidden />
+              <Banknote className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
               Project Expenses ({expenses.length})
             </button>
           </div>
@@ -557,7 +624,9 @@ export default function ProjectDetailsHubPage() {
                                 <span className={isVoid ? "line-through text-slate-500" : ""}>{p.receipt_number}</span>
                               </td>
                               <td className="py-3 pr-4 align-top text-xs">{formatDate(p.payment_date)}</td>
-                              <td className="py-3 pr-4 align-top text-xs font-medium">{MILESTONE_LABELS[p.milestone_type]}</td>
+                              <td className="py-3 pr-4 align-top text-xs font-medium">
+                                {p.milestone_label || MILESTONE_LABELS[p.milestone_type]}
+                              </td>
                               <td className="py-3 pr-4 align-top text-xs">
                                 <div>{METHOD_LABELS[p.payment_method]}</div>
                                 {p.reference_no && <div className="font-mono text-[11px] text-slate-500">{p.reference_no}</div>}
@@ -590,7 +659,7 @@ export default function ProjectDetailsHubPage() {
                               </td>
                               <td className="py-3 align-top text-right">
                                 <div className="flex flex-wrap justify-end gap-1.5">
-                                  <Link href={`/payments/${p.id}/print`}>
+                                  <Link href={`/payments/${p.id}/print`} target="_blank" rel="noopener noreferrer">
                                     <Button size="sm" variant="outline">
                                       <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                                       Print Receipt
@@ -825,7 +894,7 @@ export default function ProjectDetailsHubPage() {
           aria-modal="true"
           aria-labelledby="record-payment-title"
         >
-          <div className="w-full max-w-lg rounded-xl border bg-white p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between">
               <div>
                 <h2 id="record-payment-title" className="text-lg font-semibold text-slate-900">
@@ -868,25 +937,90 @@ export default function ProjectDetailsHubPage() {
                 )}
               </div>
 
-              {/* Milestone quick pills */}
-              <div className="space-y-1.5">
-                <Label>Milestone Stage</Label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(["advance_50", "progress_30", "final_20", "custom"] as const).map((m) => (
+              {/* Dynamic Milestone Stage selector + inline Edit Stages */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label>Milestone Stage ({projectStages.length} stages configured)</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftStages(projectStages.map((s) => ({ ...s })));
+                      setEditingStages((v) => !v);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#7C5CFA] hover:underline"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+                    {editingStages ? "Close Editor" : "Edit Stages"}
+                  </button>
+                </div>
+
+                {editingStages ? (
+                  <div className="rounded-xl border border-violet-200 bg-violet-50/30 p-3 space-y-3">
+                    <MilestonesEditor
+                      stages={draftStages}
+                      onChange={setDraftStages}
+                      previewTotal={selectedInvoice?.total_amount ?? project.total_value}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button type="button" size="sm" variant="outline" className="h-8 rounded-xl text-xs" onClick={() => setEditingStages(false)}>
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={savingStages}
+                        className="h-8 rounded-xl bg-[#7C5CFA] text-xs text-white hover:bg-[#6D4AE8]"
+                        onClick={() => void handleSaveStages()}
+                      >
+                        {savingStages && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />}
+                        Save Stages
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {projectStages.map((stage, idx) => (
+                      <button
+                        key={`${stage.label}-${idx}`}
+                        type="button"
+                        onClick={() => handleStageSelect(idx)}
+                        className={`rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-all ${
+                          selectedStageIdx === idx
+                            ? "border-[#7C5CFA] bg-[#7C5CFA] text-white shadow-xs"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50/40"
+                        }`}
+                      >
+                        <div className="truncate">{stage.label}</div>
+                        <div className={`text-[11px] font-medium ${selectedStageIdx === idx ? "text-violet-100" : "text-slate-400"}`}>
+                          Stage {idx + 1} · {stage.percentage}%
+                        </div>
+                      </button>
+                    ))}
                     <button
-                      key={m}
                       type="button"
-                      onClick={() => handleMilestoneChange(m)}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
-                        payMilestone === m
-                          ? "border-slate-900 bg-slate-900 text-white"
+                      onClick={() => handleStageSelect("custom")}
+                      className={`rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-all ${
+                        selectedStageIdx === "custom"
+                          ? "border-slate-900 bg-slate-900 text-white shadow-xs"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                       }`}
                     >
-                      {MILESTONE_LABELS[m]}
+                      <div>Custom Amount</div>
+                      <div className={`text-[11px] font-medium ${selectedStageIdx === "custom" ? "text-slate-300" : "text-slate-400"}`}>
+                        Any stage / part pay
+                      </div>
                     </button>
-                  ))}
-                </div>
+                  </div>
+                )}
+
+                {selectedStageIdx === "custom" && !editingStages && (
+                  <Input
+                    value={customStageLabel}
+                    onChange={(e) => setCustomStageLabel(e.target.value)}
+                    placeholder="Optional stage label (e.g. Stage 4 - Glass Fitting, Retention Release)"
+                    className="h-9 rounded-xl text-xs"
+                  />
+                )}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

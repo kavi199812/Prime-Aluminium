@@ -17,11 +17,16 @@ class Project extends Model
     public const STATUSES = ['quoted', 'confirmed', 'in_progress', 'completed', 'cancelled'];
 
     // project_code is system-generated (NumberingService), never mass-assigned from input.
-    protected $fillable = ['customer_id', 'title', 'scope_summary', 'total_value', 'status', 'start_date', 'end_date'];
+    protected $fillable = ['customer_id', 'title', 'scope_summary', 'payment_milestones', 'total_value', 'status', 'start_date', 'end_date'];
 
     protected function casts(): array
     {
-        return ['total_value' => 'decimal:2', 'start_date' => 'date', 'end_date' => 'date'];
+        return [
+            'total_value' => 'decimal:2',
+            'start_date' => 'date',
+            'end_date' => 'date',
+            'payment_milestones' => 'array',
+        ];
     }
 
     public function customer(): BelongsTo

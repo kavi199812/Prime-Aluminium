@@ -13,7 +13,7 @@ class Expense extends Model
 {
     use FinancialRecord, HasFactory;
 
-    public const CATEGORIES = ['material', 'labor', 'transport', 'other'];
+    public const CATEGORIES = ['material', 'labor', 'transport', 'salary', 'utilities', 'rent', 'other'];
 
     protected $fillable = ['project_id', 'category', 'vendor_or_worker', 'description', 'bill_no', 'amount', 'expense_date'];
 

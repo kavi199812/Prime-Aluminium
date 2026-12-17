@@ -16,8 +16,8 @@ class User extends Authenticatable
 
     protected $fillable = ['name', 'email', 'password'];
 
-    // `role` is intentionally NOT mass assignable (privilege escalation guard).
-    protected $hidden = ['password', 'remember_token'];
+    // `role` and `pin_hash` are intentionally NOT mass assignable.
+    protected $hidden = ['password', 'pin_hash', 'remember_token'];
 
     protected function casts(): array
     {

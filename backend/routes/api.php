@@ -8,19 +8,26 @@ use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\QuotationController;
+use App\Http\Controllers\Api\V1\SalesController;
 use App\Http\Controllers\Auth\AuthController;
 use Illuminate\Support\Facades\Route;
 
 // Stateful SPA cookie auth. CSRF cookie: GET /sanctum/csrf-cookie
 Route::prefix('v1')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+    Route::post('login/pin', [AuthController::class, 'loginWithPin'])->middleware('throttle:5,1');
 
     Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::post('logout', [AuthController::class, 'logout']);
         Route::get('me', [AuthController::class, 'me']);
+        Route::patch('profile', [AuthController::class, 'updateProfile']);
+        Route::put('profile/password', [AuthController::class, 'updatePassword']);
+        Route::put('profile/pin', [AuthController::class, 'updatePin']);
+        Route::delete('profile/pin', [AuthController::class, 'removePin']);
 
         Route::apiResource('customers', CustomerController::class);
         Route::apiResource('projects', ProjectController::class)->except('destroy');
+        Route::patch('projects/{project}/milestones', [ProjectController::class, 'updateMilestones']);
 
         Route::apiResource('quotations', QuotationController::class)->except('destroy');
         Route::post('quotations/{quotation}/convert-to-invoice', [QuotationController::class, 'convertToInvoice']);
@@ -35,6 +42,7 @@ Route::prefix('v1')->group(function () {
         Route::post('expenses/{expense}/void', [ExpenseController::class, 'void']);
 
         Route::get('dashboard', DashboardController::class);
+        Route::get('sales', SalesController::class);
         Route::get('audit-logs', [AuditLogController::class, 'index']);
     });
 });

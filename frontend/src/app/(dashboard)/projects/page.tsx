@@ -12,11 +12,11 @@ import { formatLKR } from "@/lib/formatters";
 import type { PaginatedResponse, Project, ProjectStatus } from "@/types/models";
 
 const STATUS_STYLE: Record<ProjectStatus, { label: string; className: string }> = {
-  quoted: { label: "Quoted", className: "bg-slate-100 text-slate-700 border-slate-200" },
-  confirmed: { label: "Confirmed", className: "bg-sky-50 text-sky-700 border-sky-200" },
-  in_progress: { label: "In Progress", className: "bg-indigo-50 text-indigo-700 border-indigo-200" },
-  completed: { label: "Completed", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  cancelled: { label: "Cancelled", className: "bg-red-50 text-red-700 border-red-200" },
+  quoted: { label: "Quoted", className: "bg-slate-100 text-slate-600" },
+  confirmed: { label: "Confirmed", className: "bg-sky-50 text-sky-700" },
+  in_progress: { label: "In Progress", className: "bg-violet-50 text-[#6D4AE8]" },
+  completed: { label: "Completed", className: "bg-emerald-50 text-emerald-700" },
+  cancelled: { label: "Cancelled", className: "bg-rose-50 text-rose-700" },
 };
 
 export default function ProjectsPage() {
@@ -95,18 +95,20 @@ export default function ProjectsPage() {
               />
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="inline-flex flex-wrap rounded-xl bg-[#F4F5F8] p-1">
               {(["all", "quoted", "confirmed", "in_progress", "completed", "cancelled"] as const).map((st) => (
-                <Button
+                <button
                   key={st}
                   type="button"
-                  size="sm"
-                  variant={statusFilter === st ? "default" : "outline"}
                   onClick={() => setStatusFilter(st)}
-                  className="capitalize"
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition-all ${
+                    statusFilter === st
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
                 >
                   {st.replace("_", " ")}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
@@ -146,49 +148,49 @@ export default function ProjectsPage() {
                     const st = STATUS_STYLE[p.status];
                     const negProfit = p.net_profit?.startsWith("-") ?? false;
                     return (
-                      <tr key={p.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-4 align-top font-mono text-xs font-semibold text-slate-900">
-                          <Link href={`/projects/${p.id}`} className="hover:underline">
+                      <tr key={p.id} className="hover:bg-[#FAFBFD]">
+                        <td className="py-3.5 pr-4 align-top whitespace-nowrap font-mono text-xs font-semibold text-slate-900">
+                          <Link href={`/projects/${p.id}`} className="hover:text-[#7C5CFA] hover:underline">
                             {p.project_code}
                           </Link>
                         </td>
-                        <td className="py-3 pr-4 align-top">
-                          <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-sky-700">
+                        <td className="py-3.5 pr-4 align-top">
+                          <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-[#7C5CFA]">
                             {p.title}
                           </Link>
-                          <div className="text-xs text-slate-500">{p.customer?.name ?? "—"}</div>
+                          <div className="text-xs text-slate-400">{p.customer?.name ?? "—"}</div>
                         </td>
-                        <td className="py-3 pr-4 align-top">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${st.className}`}>
+                        <td className="py-3.5 pr-4 align-top whitespace-nowrap">
+                          <span className={`inline-flex rounded-lg px-2.5 py-0.5 text-xs font-medium ${st.className}`}>
                             {st.label}
                           </span>
                         </td>
-                        <td className="py-3 pr-4 align-top text-right font-mono text-xs font-medium tabular-nums text-slate-900">
+                        <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-medium tabular-nums text-slate-900">
                           {formatLKR(p.total_value)}
                         </td>
                         {canViewFinancials && (
                           <>
-                            <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-emerald-700">
+                            <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-emerald-700">
                               {formatLKR(p.paid_amount)}
                             </td>
-                            <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-amber-700">
+                            <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-amber-700">
                               {formatLKR(p.pending_receivable)}
                             </td>
-                            <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-slate-700">
+                            <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-slate-700">
                               {formatLKR(p.total_expenses)}
                             </td>
                             <td
-                              className={`py-3 pr-4 align-top text-right font-mono text-xs font-semibold tabular-nums ${
-                                negProfit ? "text-red-600" : "text-emerald-700"
+                              className={`py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-semibold tabular-nums ${
+                                negProfit ? "text-rose-600" : "text-emerald-700"
                               }`}
                             >
                               {formatLKR(p.net_profit)}
                             </td>
                           </>
                         )}
-                        <td className="py-3 align-top text-right">
+                        <td className="py-3.5 align-top text-right whitespace-nowrap">
                           <Link href={`/projects/${p.id}`}>
-                            <Button size="sm" variant="outline">
+                            <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
                               Hub
                               <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />
                             </Button>

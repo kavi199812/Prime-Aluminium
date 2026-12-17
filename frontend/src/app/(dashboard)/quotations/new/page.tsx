@@ -10,10 +10,12 @@ import {
   Loader2,
   Plus,
   Printer,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { MilestonesEditor } from "@/components/milestones-editor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,7 +23,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatLKR } from "@/lib/formatters";
-import { calculateMilestones, multiplyAmount, sumAmounts, toCents } from "@/lib/money";
+import {
+  computeStageAmounts,
+  DEFAULT_MILESTONES,
+  multiplyAmount,
+  sumAmounts,
+  toCents,
+  type MilestoneStageDef,
+} from "@/lib/money";
 import type { Customer, PaginatedResponse, Project, Quotation } from "@/types/models";
 
 type BuilderMode = "quick_word" | "detailed";
@@ -95,6 +104,10 @@ export default function NewQuotationPage() {
   // Detailed Builder items
   const [items, setItems] = useState<LineItemDraft[]>([makeRow()]);
 
+  // Customizable payment milestone stages
+  const [stages, setStages] = useState<MilestoneStageDef[]>(DEFAULT_MILESTONES);
+  const [editingStages, setEditingStages] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Quotation | null>(null);
@@ -125,7 +138,7 @@ export default function NewQuotationPage() {
   );
   const detailedTotal = useMemo(() => sumAmounts(rowAmounts), [rowAmounts]);
   const previewTotal = mode === "quick_word" ? (toCents(lumpSumAmount) !== null ? lumpSumAmount : "0.00") : detailedTotal;
-  const milestones = useMemo(() => calculateMilestones(previewTotal), [previewTotal]);
+  const stageAmounts = useMemo(() => computeStageAmounts(previewTotal, stages), [previewTotal, stages]);
 
   function updateRow(id: string, field: keyof Omit<LineItemDraft, "id">, value: string) {
     setItems((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
@@ -220,14 +233,32 @@ export default function NewQuotationPage() {
     try {
       let projectId = Number(existingProjectId);
 
+      const totalPct = Math.round(stages.reduce((acc, s) => acc + (Number(s.percentage) || 0), 0) * 100) / 100;
+      if (Math.abs(totalPct - 100) >= 0.005) {
+        setError(`Payment milestone stages must total 100% (currently ${totalPct}%).`);
+        setSubmitting(false);
+        return;
+      }
+
+      const cleanedStages = stages.map((s) => ({
+        label: s.label.trim(),
+        percentage: Number(s.percentage),
+        description: s.description?.trim() || null,
+      }));
+
       if (projectMode === "new") {
         const projRes = await api.post<{ data: Project }>("/projects", {
           customer_id: Number(customerId),
           title: projectTitle.trim(),
           scope_summary: mode === "quick_word" ? scopeSummary.trim() : null,
+          payment_milestones: cleanedStages,
         });
         projectId = projRes.data.data.id;
         setProjects((prev) => [projRes.data.data, ...prev]);
+      } else {
+        await api.patch(`/projects/${projectId}/milestones`, {
+          payment_milestones: cleanedStages,
+        });
       }
 
       const payload =
@@ -321,7 +352,7 @@ export default function NewQuotationPage() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Link href={`/quotations/${created.id}/print`}>
+              <Link href={`/quotations/${created.id}/print`} target="_blank" rel="noopener noreferrer">
                 <Button>
                   <Printer className="mr-2 h-4 w-4" aria-hidden />
                   Open A4 Print / PDF
@@ -738,26 +769,38 @@ export default function NewQuotationPage() {
           </Card>
 
           <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Payment Schedule (50 / 30 / 20)</CardTitle>
+            <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <CardTitle className="text-base">Payment Schedule ({stages.length} stages)</CardTitle>
+              <button
+                type="button"
+                onClick={() => setEditingStages((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#7C5CFA] hover:underline"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+                {editingStages ? "Done" : "Edit Stages"}
+              </button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-slate-600">Advance (50%)</span>
-                <span className="font-mono font-medium tabular-nums">{formatLKR(milestones.advance50)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">Progress (30%)</span>
-                <span className="font-mono font-medium tabular-nums">{formatLKR(milestones.progress30)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">Final (20%)</span>
-                <span className="font-mono font-medium tabular-nums">{formatLKR(milestones.final20)}</span>
-              </div>
-              <div className="flex justify-between border-t pt-2 font-semibold text-slate-900">
-                <span>Total</span>
-                <span className="font-mono tabular-nums">{formatLKR(previewTotal)}</span>
-              </div>
+              {editingStages ? (
+                <MilestonesEditor stages={stages} onChange={setStages} previewTotal={previewTotal} />
+              ) : (
+                <>
+                  {stages.map((stage, idx) => (
+                    <div key={`${stage.label}-${idx}`} className="flex justify-between gap-2">
+                      <span className="truncate text-slate-600">
+                        {stage.label} ({stage.percentage}%)
+                      </span>
+                      <span className="shrink-0 font-mono font-medium tabular-nums">
+                        {formatLKR(stageAmounts[idx] ?? "0.00")}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between border-t pt-2 font-semibold text-slate-900">
+                    <span>Total</span>
+                    <span className="font-mono tabular-nums">{formatLKR(previewTotal)}</span>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
         </div>

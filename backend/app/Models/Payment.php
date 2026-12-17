@@ -17,7 +17,7 @@ class Payment extends Model
     public const MILESTONES = ['advance_50', 'progress_30', 'final_20', 'custom'];
     public const METHODS = ['bank_transfer', 'cheque', 'cash'];
 
-    protected $fillable = ['project_id', 'invoice_id', 'milestone_type', 'amount', 'payment_date', 'payment_method', 'reference_no'];
+    protected $fillable = ['project_id', 'invoice_id', 'milestone_type', 'milestone_label', 'amount', 'payment_date', 'payment_method', 'reference_no'];
 
     protected function casts(): array
     {
@@ -26,7 +26,7 @@ class Payment extends Model
 
     public function lockedWhenIssued(): array
     {
-        return ['amount', 'receipt_number', 'project_id', 'invoice_id'];
+        return ['amount', 'receipt_number', 'project_id', 'invoice_id', 'milestone_label'];
     }
 
     public function project(): BelongsTo

@@ -12,10 +12,10 @@ import { formatDate, formatLKR } from "@/lib/formatters";
 import type { Invoice, InvoiceStatus, PaginatedResponse } from "@/types/models";
 
 const STATUS_STYLE: Record<InvoiceStatus, { label: string; className: string }> = {
-  unpaid: { label: "Unpaid", className: "bg-amber-50 text-amber-800 border-amber-200" },
-  partial: { label: "Partial", className: "bg-sky-50 text-sky-700 border-sky-200" },
-  paid: { label: "Paid", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  void: { label: "Void", className: "bg-red-50 text-red-700 border-red-200 line-through" },
+  unpaid: { label: "Unpaid", className: "bg-amber-50 text-amber-700" },
+  partial: { label: "Partial", className: "bg-violet-50 text-[#6D4AE8]" },
+  paid: { label: "Paid", className: "bg-emerald-50 text-emerald-700" },
+  void: { label: "Void", className: "bg-rose-50 text-rose-700 line-through" },
 };
 
 export default function InvoicesPage() {
@@ -108,18 +108,20 @@ export default function InvoicesPage() {
               />
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="inline-flex flex-wrap rounded-xl bg-[#F4F5F8] p-1">
               {(["all", "unpaid", "partial", "paid", "void"] as const).map((st) => (
-                <Button
+                <button
                   key={st}
                   type="button"
-                  size="sm"
-                  variant={statusFilter === st ? "default" : "outline"}
                   onClick={() => setStatusFilter(st)}
-                  className="capitalize"
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition-all ${
+                    statusFilter === st
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
                 >
                   {st}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
@@ -183,12 +185,12 @@ export default function InvoicesPage() {
                           {formatLKR(inv.outstanding)}
                         </td>
                         <td className="py-3 pr-4 align-top">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${st.className}`}>
+                          <span className={`inline-flex rounded-lg px-2.5 py-0.5 text-xs font-medium ${st.className}`}>
                             {st.label}
                           </span>
                         </td>
                         <td className="py-3 align-top text-right">
-                          <Link href={`/invoices/${inv.id}/print`}>
+                          <Link href={`/invoices/${inv.id}/print`} target="_blank" rel="noopener noreferrer">
                             <Button size="sm" variant="outline">
                               <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                               Print A4

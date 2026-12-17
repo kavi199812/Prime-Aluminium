@@ -18,6 +18,7 @@ class PaymentResource extends JsonResource
             'project_id' => $this->project_id,
             'invoice_id' => $this->invoice_id,
             'milestone_type' => $this->milestone_type,
+            'milestone_label' => $this->milestone_label,
             'amount' => Money::norm($this->amount),
             'payment_date' => $this->payment_date?->toDateString(),
             'payment_method' => $this->payment_method,

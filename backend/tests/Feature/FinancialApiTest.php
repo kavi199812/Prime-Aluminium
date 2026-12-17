@@ -332,5 +332,131 @@ class FinancialApiTest extends TestCase
         $this->assertDatabaseHas('invoices', ['invoice_number' => 'INV-2026-001', 'sequence_no' => 1, 'status' => 'partial']);
         $this->assertDatabaseHas('invoices', ['invoice_number' => 'INV-2026-003', 'sequence_no' => 3, 'status' => 'paid']);
         $this->assertDatabaseHas('payments', ['receipt_number' => 'REC-'.now()->year.'-001', 'status' => 'valid']);
+        $this->assertDatabaseHas('expenses', ['category' => 'salary', 'project_id' => null, 'status' => 'valid']);
+    }
+
+    public function test_sales_overview_and_company_salary_expenses(): void
+    {
+        $this->createProjectAndInvoice();
+
+        // Estimator is blocked from /sales
+        $this->actingAs($this->user(Role::Estimator), 'web');
+        $this->getJson('/api/v1/sales')->assertForbidden();
+
+        // Accountant can view /sales and record employee salaries without a project_id
+        $this->app['auth']->forgetGuards();
+        $accountant = $this->user(Role::Accountant);
+        $this->actingAs($accountant, 'web');
+
+        $this->getJson('/api/v1/sales')
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['summary' => ['total_invoiced', 'total_collected', 'pending_receivables'], 'by_method', 'monthly_trend']]);
+
+        // Employee name is required for salary category
+        $this->postJson('/api/v1/expenses', [
+            'project_id' => null,
+            'category' => 'salary',
+            'amount' => '85000.00',
+            'expense_date' => now()->toDateString(),
+        ])->assertStatus(422);
+
+        $salId = $this->postJson('/api/v1/expenses', [
+            'project_id' => null,
+            'category' => 'salary',
+            'vendor_or_worker' => 'Kasun Perera',
+            'description' => 'Monthly salary',
+            'bill_no' => 'SAL-001',
+            'amount' => '85000.00',
+            'expense_date' => now()->toDateString(),
+        ])->assertCreated()
+            ->assertJsonPath('data.project_id', null)
+            ->assertJsonPath('data.category', 'salary')
+            ->json('data.id');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $accountant->id,
+            'action' => 'created',
+            'model_type' => Expense::class,
+            'model_id' => $salId,
+        ]);
+    }
+
+    public function test_custom_project_milestone_stages_validate_100_percent_and_persist_on_receipt(): void
+    {
+        [$project, $inv] = $this->createProjectAndInvoice();
+        $this->actingAs($this->user(Role::Accountant), 'web');
+
+        // Must sum to 100%
+        $this->patchJson("/api/v1/projects/{$project->id}/milestones", [
+            'payment_milestones' => [
+                ['label' => 'Stage 1', 'percentage' => 40],
+                ['label' => 'Stage 2', 'percentage' => 40],
+            ],
+        ])->assertStatus(422);
+
+        // Valid 4-stage schedule saves cleanly
+        $this->patchJson("/api/v1/projects/{$project->id}/milestones", [
+            'payment_milestones' => [
+                ['label' => 'Mobilization', 'percentage' => 30],
+                ['label' => 'Material Supply', 'percentage' => 30],
+                ['label' => 'Installation', 'percentage' => 25],
+                ['label' => 'Retention', 'percentage' => 15],
+            ],
+        ])->assertOk()->assertJsonCount(4, 'data.payment_milestones');
+
+        // Recording a payment with custom milestone_label stores it on the immutable receipt
+        $this->postJson('/api/v1/payments', [
+            'project_id' => $project->id,
+            'invoice_id' => $inv->id,
+            'milestone_type' => 'custom',
+            'milestone_label' => 'Material Supply (30%)',
+            'amount' => '30000.00',
+            'payment_date' => now()->toDateString(),
+            'payment_method' => 'cash',
+        ])->assertCreated()->assertJsonPath('data.milestone_label', 'Material Supply (30%)');
+    }
+
+    public function test_pin_login_profile_management_and_pin_throttling(): void
+    {
+        $owner = $this->user(Role::Owner);
+        $accountant = $this->user(Role::Accountant);
+
+        // Set PIN & update profile as owner
+        $this->actingAs($owner, 'web');
+        $this->patchJson('/api/v1/profile', ['name' => 'Kavindu Owner', 'email' => $owner->email])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Kavindu Owner');
+
+        $this->putJson('/api/v1/profile/pin', [
+            'current_password' => 'Password#2026',
+            'pin' => '4829',
+        ])->assertOk()->assertJsonPath('data.has_pin', true);
+
+        // Another user cannot reuse the exact same 4-digit PIN
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($accountant, 'web');
+        $this->putJson('/api/v1/profile/pin', [
+            'current_password' => 'Password#2026',
+            'pin' => '4829',
+        ])->assertStatus(422);
+
+        // Log out and sign in with 4-digit PIN (stateful SPA Origin header activates Sanctum session)
+        $this->app['auth']->forgetGuards();
+        $this->withHeaders(['Origin' => 'http://localhost:3000'])
+            ->postJson('/api/v1/login/pin', ['pin' => '4829'])
+            ->assertOk()
+            ->assertJsonPath('data.email', $owner->email);
+
+        // Failed PIN login throttles after 5 total attempts by IP (1 valid + 4 invalid = 5; 6th => 429)
+        $this->postJson('/api/v1/logout')->assertOk();
+        $this->app['auth']->forgetGuards();
+        for ($i = 0; $i < 4; $i++) {
+            $this->withHeaders(['Origin' => 'http://localhost:3000'])
+                ->postJson('/api/v1/login/pin', ['pin' => '9999'])
+                ->assertStatus(422);
+        }
+        $this->withHeaders(['Origin' => 'http://localhost:3000'])
+            ->postJson('/api/v1/login/pin', ['pin' => '9999'])
+            ->assertStatus(429);
     }
 }

@@ -21,6 +21,7 @@ class StorePaymentRequest extends FormRequest
             'project_id' => ['required', 'integer', Rule::exists('projects', 'id')->whereNull('deleted_at')],
             'invoice_id' => ['nullable', 'integer', Rule::exists('invoices', 'id')->whereNull('deleted_at')],
             'milestone_type' => ['required', Rule::in(Payment::MILESTONES)],
+            'milestone_label' => ['nullable', 'string', 'max:120'],
             'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999999999999.99'],
             'payment_date' => ['required', 'date', 'before_or_equal:today'],
             'payment_method' => ['required', Rule::in(Payment::METHODS)],

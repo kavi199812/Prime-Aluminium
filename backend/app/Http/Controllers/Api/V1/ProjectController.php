@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreProjectRequest;
+use App\Http\Requests\UpdateProjectMilestonesRequest;
 use App\Http\Requests\UpdateProjectRequest;
 use App\Http\Resources\ProjectResource;
 use App\Models\Project;
@@ -61,6 +62,13 @@ class ProjectController extends Controller
     public function update(UpdateProjectRequest $request, Project $project): ProjectResource
     {
         $project->update($request->validated());
+
+        return ProjectResource::make($project->load('customer'));
+    }
+
+    public function updateMilestones(UpdateProjectMilestonesRequest $request, Project $project): ProjectResource
+    {
+        $project->update(['payment_milestones' => $request->validated('payment_milestones')]);
 
         return ProjectResource::make($project->load('customer'));
     }

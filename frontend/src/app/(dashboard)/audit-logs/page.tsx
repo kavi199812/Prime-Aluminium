@@ -88,17 +88,20 @@ export default function AuditLogsPage() {
 
       <Card>
         <CardContent className="p-4">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="inline-flex flex-wrap rounded-xl bg-[#F4F5F8] p-1">
             {(["all", "created", "updated", "voided", "deleted"] as const).map((a) => (
-              <Button
+              <button
                 key={a}
-                size="sm"
-                variant={actionFilter === a ? "default" : "outline"}
+                type="button"
                 onClick={() => setActionFilter(a)}
-                className="capitalize"
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition-all ${
+                  actionFilter === a
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
               >
                 {a}
-              </Button>
+              </button>
             ))}
           </div>
 

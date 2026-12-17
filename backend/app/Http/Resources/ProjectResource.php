@@ -17,6 +17,7 @@ class ProjectResource extends JsonResource
             'project_code' => $this->project_code,
             'title' => $this->title,
             'scope_summary' => $this->scope_summary,
+            'payment_milestones' => $this->payment_milestones,
             'status' => $this->status,
             'total_value' => Money::norm($this->total_value),
             'start_date' => $this->start_date?->toDateString(),

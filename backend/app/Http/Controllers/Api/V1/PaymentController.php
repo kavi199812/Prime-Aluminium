@@ -27,7 +27,9 @@ class PaymentController extends Controller
                 ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
                 ->when($request->query('invoice_id'), fn ($q, $i) => $q->where('invoice_id', $i))
                 ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
-                ->latest('id')->paginate(25)
+                ->when($request->query('from'), fn ($q, $d) => $q->whereDate('payment_date', '>=', $d))
+                ->when($request->query('to'), fn ($q, $d) => $q->whereDate('payment_date', '<=', $d))
+                ->latest('payment_date')->latest('id')->paginate(50)
         );
     }
 

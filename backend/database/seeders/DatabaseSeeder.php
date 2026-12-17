@@ -15,15 +15,21 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // DEV/TEST ONLY — change these passwords; never seed users in production.
+        // DEV/TEST ONLY — change these passwords/PINs; never seed users in production.
         $users = [
-            ['Owner', 'owner@primealuminium.lk', Role::Owner],
-            ['Accountant', 'accounts@primealuminium.lk', Role::Accountant],
-            ['Estimator (Staff)', 'staff@primealuminium.lk', Role::Estimator],
+            ['Owner', 'owner@primealuminium.lk', Role::Owner, '1001'],
+            ['Accountant', 'accounts@primealuminium.lk', Role::Accountant, '2002'],
+            ['Estimator (Staff)', 'staff@primealuminium.lk', Role::Estimator, '3003'],
         ];
-        foreach ($users as [$name, $email, $role]) {
+        foreach ($users as [$name, $email, $role, $pin]) {
             $u = User::firstOrNew(['email' => $email]);
-            $u->forceFill(['name' => $name, 'password' => 'Password#2026', 'role' => $role, 'is_active' => true])->save();
+            $u->forceFill([
+                'name' => $name,
+                'password' => 'Password#2026',
+                'pin_hash' => \Illuminate\Support\Facades\Hash::make($pin),
+                'role' => $role,
+                'is_active' => true,
+            ])->save();
         }
 
         DB::transaction(fn () => $this->sampleData(app(NumberingService::class)));
@@ -102,5 +108,20 @@ class DatabaseSeeder extends Seeder
             ]);
         }
         Expense::create(['project_id' => $p3->id, 'category' => 'material', 'vendor_or_worker' => 'Alumex PLC', 'description' => 'Handrail profiles', 'bill_no' => 'ALX-18770', 'amount' => '720000.00', 'expense_date' => '2026-03-12']);
+
+        // 4) Company-wide Employee Salaries & Workshop Overhead (project_id = null)
+        $thisMonth = now()->startOfMonth()->addDays(4)->toDateString();
+        foreach ([
+            ['salary', 'Kasun Perera (Senior Fabricator)', 'Monthly salary - '.now()->format('F Y'), 'SAL-'.now()->format('Ym').'-01', '95000.00', $thisMonth],
+            ['salary', 'Nuwan Bandara (Site Installer)', 'Monthly salary - '.now()->format('F Y'), 'SAL-'.now()->format('Ym').'-02', '78000.00', $thisMonth],
+            ['salary', 'Dilshan Fernando (Helper)', 'Monthly salary - '.now()->format('F Y'), 'SAL-'.now()->format('Ym').'-03', '55000.00', $thisMonth],
+            ['rent', 'Kadawatha Workshop Landlord', 'Monthly workshop rent', 'RENT-'.now()->format('Ym'), '125000.00', $thisMonth],
+            ['utilities', 'CEB / Sri Lanka Telecom', 'Workshop 3-phase electricity & fibre internet', 'UTIL-'.now()->format('Ym'), '34500.00', $thisMonth],
+        ] as [$cat, $vendor, $desc, $bill, $amt, $date]) {
+            Expense::create([
+                'project_id' => null, 'category' => $cat, 'vendor_or_worker' => $vendor,
+                'description' => $desc, 'bill_no' => $bill, 'amount' => $amt, 'expense_date' => $date,
+            ]);
+        }
     }
 }

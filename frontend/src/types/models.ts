@@ -8,11 +8,18 @@ export interface Customer {
 
 export type ProjectStatus = "quoted" | "confirmed" | "in_progress" | "completed" | "cancelled";
 
+export interface PaymentMilestoneStage {
+  label: string;
+  percentage: number;
+  description?: string | null;
+}
+
 export interface Project {
   id: number;
   project_code: string;
   title: string;
   scope_summary: string | null;
+  payment_milestones?: PaymentMilestoneStage[] | null;
   status: ProjectStatus;
   total_value: string;
   start_date: string | null;
@@ -64,6 +71,7 @@ export interface Payment {
   project_id: number;
   invoice_id: number | null;
   milestone_type: MilestoneType;
+  milestone_label?: string | null;
   amount: string;
   payment_date: string;
   payment_method: PaymentMethod;
@@ -74,11 +82,11 @@ export interface Payment {
   invoice?: Invoice;
 }
 
-export type ExpenseCategory = "material" | "labor" | "transport" | "other";
+export type ExpenseCategory = "material" | "labor" | "transport" | "salary" | "utilities" | "rent" | "other";
 
 export interface Expense {
   id: number;
-  project_id: number;
+  project_id: number | null;
   category: ExpenseCategory;
   vendor_or_worker: string | null;
   description: string | null;
@@ -87,7 +95,47 @@ export interface Expense {
   expense_date: string;
   status: "valid" | "void";
   void_reason: string | null;
-  project?: Project;
+  project?: Project | null;
+}
+
+export interface ExpenseSummary {
+  total_valid: string;
+  salaries_this_month: string;
+  salaries_total: string;
+  project_costs: string;
+  company_overhead: string;
+}
+
+export interface SalesData {
+  currency: string;
+  filter?: {
+    from: string | null;
+    to: string | null;
+    granularity: "daily" | "monthly";
+  };
+  summary: {
+    total_invoiced: string;
+    total_collected: string;
+    invoiced_this_month: string;
+    collected_this_month: string;
+    pending_receivables: string;
+    valid_receipts_count: number;
+    paid_invoices_count: number;
+    open_invoices_count: number;
+  };
+  by_method: {
+    method: PaymentMethod;
+    count: number;
+    total: string;
+  }[];
+  monthly_trend: {
+    month: string;
+    label: string;
+    short: string;
+    invoiced: string;
+    collected: string;
+    expenses: string;
+  }[];
 }
 
 export interface DashboardReceivableProject {
@@ -116,6 +164,8 @@ export interface DashboardProjectProfitability {
 
 export interface DashboardData {
   currency: string;
+  filter?: { from: string | null; to: string | null };
+  total_sales: string;
   collected_this_month: string;
   active_projects_count: number;
   overall_receivables: {
@@ -125,6 +175,12 @@ export interface DashboardData {
   };
   total_revenue: string;
   total_expenses: string;
+  expenses_breakdown?: {
+    salaries: string;
+    project_costs: string;
+    company_overhead: string;
+    by_category: { category: ExpenseCategory; count: number; total: string }[];
+  };
   net_profit: string;
   project_profitability: DashboardProjectProfitability[];
 }

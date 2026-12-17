@@ -5,6 +5,7 @@ export interface AuthUser {
   name: string;
   email: string;
   role: Role;
+  has_pin?: boolean;
   permissions: { view_financials: boolean; view_dashboard: boolean };
 }
 

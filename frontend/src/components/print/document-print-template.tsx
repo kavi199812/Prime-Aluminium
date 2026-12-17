@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { ArrowLeft, Printer } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatLKR } from "@/lib/formatters";
-import { calculateMilestones } from "@/lib/money";
+import { computeStageAmounts, DEFAULT_MILESTONES } from "@/lib/money";
 import type { Customer, Project, QuotationItem } from "@/types/models";
 
 export interface PrintableDocumentProps {
@@ -75,7 +76,11 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
 
   const isInvoice = variant === "invoice";
   const isVoid = status === "void";
-  const milestones = calculateMilestones(totalAmount);
+  const stages =
+    project?.payment_milestones && project.payment_milestones.length > 0
+      ? project.payment_milestones
+      : DEFAULT_MILESTONES;
+  const stageAmounts = computeStageAmounts(totalAmount, stages);
 
   return (
     <div className="min-h-screen bg-slate-200 pb-12 print:min-h-0 print:bg-white print:pb-0">
@@ -115,10 +120,7 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
         <header className="border-b-2 border-slate-900 pb-4">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="flex items-center gap-3.5">
-              {/* Architectural aluminium monogram */}
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-slate-900 text-white">
-                <span className="font-mono text-lg font-black tracking-tighter">PA</span>
-              </div>
+              <BrandLogo size="md" className="rounded-md bg-slate-900 shadow-none" />
               <div>
                 <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
                   Prime Aluminium (Pvt) Ltd.
@@ -295,9 +297,11 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
           )}
         </section>
 
-        {/* Payment Terms Table (50 / 30 / 20) */}
+        {/* Dynamic Payment Terms Table */}
         <section className="avoid-break mt-6">
-          <h2 className="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase">Payment Terms</h2>
+          <h2 className="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase">
+            Payment Terms ({stages.length} {stages.length === 1 ? "Stage" : "Stages"})
+          </h2>
           <table className="w-full border-collapse border border-slate-300 text-xs">
             <thead>
               <tr className="bg-slate-100 text-left text-[11px] font-semibold text-slate-700">
@@ -308,36 +312,20 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="border border-slate-300 px-3 py-1.5 font-semibold">Advance Payment</td>
-                <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold">50%</td>
-                <td className="border border-slate-300 px-3 py-1.5 text-slate-700">
-                  Payable upon confirmation to procure profiles, glass &amp; commence fabrication
-                </td>
-                <td className="border border-slate-300 px-3 py-1.5 text-right font-mono font-medium tabular-nums">
-                  {formatLKR(milestones.advance50)}
-                </td>
-              </tr>
-              <tr className="bg-slate-50/60">
-                <td className="border border-slate-300 px-3 py-1.5 font-semibold">Progress Payment</td>
-                <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold">30%</td>
-                <td className="border border-slate-300 px-3 py-1.5 text-slate-700">
-                  Payable upon delivery of fabricated frames &amp; installation progress on site
-                </td>
-                <td className="border border-slate-300 px-3 py-1.5 text-right font-mono font-medium tabular-nums">
-                  {formatLKR(milestones.progress30)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-slate-300 px-3 py-1.5 font-semibold">Final Payment</td>
-                <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold">20%</td>
-                <td className="border border-slate-300 px-3 py-1.5 text-slate-700">
-                  Payable immediately upon completion &amp; handover of works
-                </td>
-                <td className="border border-slate-300 px-3 py-1.5 text-right font-mono font-medium tabular-nums">
-                  {formatLKR(milestones.final20)}
-                </td>
-              </tr>
+              {stages.map((stage, idx) => (
+                <tr key={`${stage.label}-${idx}`} className={idx % 2 === 1 ? "bg-slate-50/60" : ""}>
+                  <td className="border border-slate-300 px-3 py-1.5 font-semibold">{stage.label}</td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold">
+                    {stage.percentage}%
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-700">
+                    {stage.description || `Stage ${idx + 1} milestone payment`}
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-right font-mono font-medium tabular-nums">
+                    {formatLKR(stageAmounts[idx] ?? "0.00")}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </section>

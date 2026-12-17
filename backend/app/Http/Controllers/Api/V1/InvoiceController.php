@@ -22,7 +22,9 @@ class InvoiceController extends Controller
                 ->with(['project.customer', 'quotation'])
                 ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
                 ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
-                ->latest('id')->paginate(25)
+                ->when($request->query('from'), fn ($q, $d) => $q->whereDate('issue_date', '>=', $d))
+                ->when($request->query('to'), fn ($q, $d) => $q->whereDate('issue_date', '<=', $d))
+                ->latest('issue_date')->latest('id')->paginate(50)
         );
     }
 

@@ -18,9 +18,9 @@ class StoreExpenseRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'project_id' => ['required', 'integer', Rule::exists('projects', 'id')->whereNull('deleted_at')],
+            'project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')->whereNull('deleted_at')],
             'category' => ['required', Rule::in(Expense::CATEGORIES)],
-            'vendor_or_worker' => ['nullable', 'string', 'max:255'],
+            'vendor_or_worker' => ['required_if:category,salary', 'nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'bill_no' => ['nullable', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999999999999.99'],

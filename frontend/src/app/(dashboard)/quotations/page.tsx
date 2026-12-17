@@ -24,10 +24,10 @@ import { formatDate, formatLKR } from "@/lib/formatters";
 import type { Invoice, PaginatedResponse, Quotation, QuotationStatus } from "@/types/models";
 
 const STATUS_BADGE: Record<QuotationStatus, { label: string; className: string }> = {
-  draft: { label: "Draft", className: "bg-slate-100 text-slate-700 border-slate-200" },
-  sent: { label: "Sent", className: "bg-sky-50 text-sky-700 border-sky-200" },
-  approved: { label: "Approved", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  rejected: { label: "Rejected", className: "bg-red-50 text-red-700 border-red-200" },
+  draft: { label: "Draft", className: "bg-slate-100 text-slate-600" },
+  sent: { label: "Sent", className: "bg-sky-50 text-sky-700" },
+  approved: { label: "Approved", className: "bg-emerald-50 text-emerald-700" },
+  rejected: { label: "Rejected", className: "bg-rose-50 text-rose-700" },
 };
 
 function defaultDueDate(): string {
@@ -162,7 +162,7 @@ export default function QuotationsPage() {
           <span>{banner.text}</span>
           <div className="flex items-center gap-2">
             {banner.invoiceId && (
-              <Link href={`/invoices/${banner.invoiceId}/print`}>
+              <Link href={`/invoices/${banner.invoiceId}/print`} target="_blank" rel="noopener noreferrer">
                 <Button size="sm" variant="outline" className="border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100">
                   <Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                   Print {banner.invoiceNumber}
@@ -200,18 +200,20 @@ export default function QuotationsPage() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex flex-wrap rounded-xl bg-[#F4F5F8] p-1">
               {(["all", "draft", "sent", "approved", "rejected"] as const).map((st) => (
-                <Button
+                <button
                   key={st}
                   type="button"
-                  size="sm"
-                  variant={statusFilter === st ? "default" : "outline"}
                   onClick={() => setStatusFilter(st)}
-                  className="capitalize"
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition-all ${
+                    statusFilter === st
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
                 >
                   {st}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
@@ -254,6 +256,8 @@ export default function QuotationsPage() {
                           {q.invoice && (
                             <Link
                               href={`/invoices/${q.invoice.id}/print`}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="mt-1 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
                             >
                               <FileCheck2 className="h-3 w-3" aria-hidden />
@@ -282,13 +286,13 @@ export default function QuotationsPage() {
                           {formatLKR(q.total_amount)}
                         </td>
                         <td className="py-3 pr-4 align-top">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${st.className}`}>
+                          <span className={`inline-flex rounded-lg px-2.5 py-0.5 text-xs font-medium ${st.className}`}>
                             {st.label}
                           </span>
                         </td>
                         <td className="py-3 align-top text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            <Link href={`/quotations/${q.id}/print`}>
+                            <Link href={`/quotations/${q.id}/print`} target="_blank" rel="noopener noreferrer">
                               <Button size="sm" variant="outline" title="Print / Save A4 PDF">
                                 <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                                 Print

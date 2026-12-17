@@ -7,21 +7,71 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
  * Company-wide financials. Gate 'view-financial-dashboard' => owner & accountant only; estimator gets 403.
- * Cash basis: revenue = valid payments received; expenses = valid expenses; net profit = revenue - expenses.
+ * Supports optional ?from=YYYY-MM-DD&to=YYYY-MM-DD filtering across sales, collections, expenses, and net profit.
  */
 class DashboardController extends Controller
 {
-    public function __invoke(): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
         Gate::authorize('view-financial-dashboard');
 
-        $revenue = Money::norm(DB::table('payments')->whereNull('deleted_at')->where('status', 'valid')->sum('amount'));
-        $expenses = Money::norm(DB::table('expenses')->whereNull('deleted_at')->where('status', 'valid')->sum('amount'));
+        $validated = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        $from = $validated['from'] ?? null;
+        $to = $validated['to'] ?? null;
+
+        $totalSales = Money::norm(
+            DB::table('invoices')
+                ->whereNull('deleted_at')
+                ->where('status', '!=', 'void')
+                ->when($from, fn ($q) => $q->whereDate('issue_date', '>=', $from))
+                ->when($to, fn ($q) => $q->whereDate('issue_date', '<=', $to))
+                ->sum('total_amount')
+        );
+
+        $revenue = Money::norm(
+            DB::table('payments')
+                ->whereNull('deleted_at')
+                ->where('status', 'valid')
+                ->when($from, fn ($q) => $q->whereDate('payment_date', '>=', $from))
+                ->when($to, fn ($q) => $q->whereDate('payment_date', '<=', $to))
+                ->sum('amount')
+        );
+
+        $expQuery = fn () => DB::table('expenses')
+            ->whereNull('deleted_at')
+            ->where('status', 'valid')
+            ->when($from, fn ($q) => $q->whereDate('expense_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('expense_date', '<=', $to));
+
+        $expenses = Money::norm($expQuery()->sum('amount'));
+        $salariesTotal = Money::norm($expQuery()->where('category', 'salary')->sum('amount'));
+        $projectExpensesTotal = Money::norm($expQuery()->whereNotNull('project_id')->sum('amount'));
+        $overheadExpensesTotal = Money::norm($expQuery()->whereNull('project_id')->where('category', '!=', 'salary')->sum('amount'));
+
+        $catRows = $expQuery()
+            ->groupBy('category')
+            ->selectRaw('category, COUNT(*) AS cnt, SUM(amount) AS total')
+            ->orderByDesc('total')
+            ->get();
+
+        $expensesByCategory = [];
+        foreach ($catRows as $r) {
+            $expensesByCategory[] = [
+                'category' => $r->category,
+                'count' => (int) $r->cnt,
+                'total' => Money::norm($r->total),
+            ];
+        }
 
         $monthStart = now()->startOfMonth()->toDateString();
         $monthEnd = now()->endOfMonth()->toDateString();
@@ -38,12 +88,14 @@ class DashboardController extends Controller
             ->whereIn('status', ['quoted', 'confirmed', 'in_progress'])
             ->count();
 
-        // Client-level receivables (kept for backwards compatibility)
+        // Client-level receivables (filtered by invoice issue_date when date filter is active)
         $clientRows = DB::table('invoices')
             ->join('projects', 'projects.id', '=', 'invoices.project_id')
             ->join('customers', 'customers.id', '=', 'projects.customer_id')
             ->whereNull('invoices.deleted_at')
             ->whereIn('invoices.status', ['unpaid', 'partial'])
+            ->when($from, fn ($q) => $q->whereDate('invoices.issue_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('invoices.issue_date', '<=', $to))
             ->groupBy('customers.id', 'customers.name')
             ->selectRaw('customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.paid_amount) AS pending')
             ->orderByDesc('pending')
@@ -76,6 +128,8 @@ class DashboardController extends Controller
             ->whereNull('invoices.deleted_at')
             ->whereNull('projects.deleted_at')
             ->whereIn('invoices.status', ['unpaid', 'partial'])
+            ->when($from, fn ($q) => $q->whereDate('invoices.issue_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('invoices.issue_date', '<=', $to))
             ->groupBy('projects.id', 'projects.project_code', 'projects.title', 'customers.id', 'customers.name', 'lp.last_payment_date')
             ->selectRaw('projects.id AS project_id, projects.project_code, projects.title AS project_title, customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.paid_amount) AS pending, lp.last_payment_date')
             ->orderByDesc('pending')
@@ -99,12 +153,16 @@ class DashboardController extends Controller
         $expSub = DB::table('expenses')
             ->whereNull('deleted_at')
             ->where('status', 'valid')
+            ->when($from, fn ($q) => $q->whereDate('expense_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('expense_date', '<=', $to))
             ->groupBy('project_id')
             ->selectRaw('project_id, SUM(amount) AS total_expenses');
 
         $paySub = DB::table('payments')
             ->whereNull('deleted_at')
             ->where('status', 'valid')
+            ->when($from, fn ($q) => $q->whereDate('payment_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('payment_date', '<=', $to))
             ->groupBy('project_id')
             ->selectRaw('project_id, SUM(amount) AS paid_amount');
 
@@ -145,6 +203,8 @@ class DashboardController extends Controller
 
         return response()->json(['data' => [
             'currency' => 'LKR',
+            'filter' => ['from' => $from, 'to' => $to],
+            'total_sales' => $totalSales,
             'collected_this_month' => $collectedThisMonth,
             'active_projects_count' => $activeProjectsCount,
             'overall_receivables' => [
@@ -154,6 +214,12 @@ class DashboardController extends Controller
             ],
             'total_revenue' => $revenue,
             'total_expenses' => $expenses,
+            'expenses_breakdown' => [
+                'salaries' => $salariesTotal,
+                'project_costs' => $projectExpensesTotal,
+                'company_overhead' => $overheadExpensesTotal,
+                'by_category' => $expensesByCategory,
+            ],
             'net_profit' => bcsub($revenue, $expenses, 2),
             'project_profitability' => $profitability,
         ]]);

@@ -8,7 +8,9 @@ interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithPin: (pin: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateUser: (user: AuthUser) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -36,6 +38,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(r.data.data);
   }, []);
 
+  const loginWithPin = useCallback(async (pin: string) => {
+    await ensureCsrf();
+    const r = await api.post<{ data: AuthUser }>("/login/pin", { pin });
+    setUser(r.data.data);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.post("/logout");
@@ -44,7 +52,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const updateUser = useCallback((next: AuthUser) => setUser(next), []);
+
+  const value = useMemo(
+    () => ({ user, loading, login, loginWithPin, logout, updateUser }),
+    [user, loading, login, loginWithPin, logout, updateUser],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

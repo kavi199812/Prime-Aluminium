@@ -96,6 +96,107 @@ export function suggestedMilestoneAmount(
   return raw;
 }
 
+export interface MilestoneStageDef {
+  label: string;
+  percentage: number;
+  description?: string | null;
+}
+
+export const DEFAULT_MILESTONES: MilestoneStageDef[] = [
+  {
+    label: "Advance Payment",
+    percentage: 50,
+    description: "Payable upon confirmation to procure profiles, glass & commence fabrication",
+  },
+  {
+    label: "Progress Payment",
+    percentage: 30,
+    description: "Payable upon delivery of fabricated frames & installation progress on site",
+  },
+  {
+    label: "Final Payment",
+    percentage: 20,
+    description: "Payable immediately upon completion & handover of works",
+  },
+];
+
+export const MILESTONE_PRESETS: { name: string; stages: MilestoneStageDef[] }[] = [
+  {
+    name: "2 Stages (50 / 50)",
+    stages: [
+      { label: "Advance Payment", percentage: 50, description: "Upon confirmation" },
+      { label: "Final Payment", percentage: 50, description: "Upon completion & handover" },
+    ],
+  },
+  {
+    name: "3 Stages (50 / 30 / 20)",
+    stages: DEFAULT_MILESTONES,
+  },
+  {
+    name: "4 Stages (40 / 30 / 20 / 10)",
+    stages: [
+      { label: "Advance Payment", percentage: 40, description: "Upon confirmation" },
+      { label: "Material Delivery", percentage: 30, description: "Upon delivery of aluminium & glass" },
+      { label: "Installation Progress", percentage: 20, description: "Upon site frame installation" },
+      { label: "Final Handover", percentage: 10, description: "Upon completion & sign-off" },
+    ],
+  },
+  {
+    name: "5 Stages (30 / 25 / 20 / 15 / 10)",
+    stages: [
+      { label: "Mobilization Advance", percentage: 30, description: "Upon project confirmation" },
+      { label: "Profile & Glass Supply", percentage: 25, description: "Upon material arrival on site" },
+      { label: "Frame Fabrication", percentage: 20, description: "Upon workshop fabrication" },
+      { label: "Site Installation", percentage: 15, description: "Upon glazing & installation" },
+      { label: "Final Retention", percentage: 10, description: "Upon handover & final inspection" },
+    ],
+  },
+];
+
+/**
+ * Compute exact LKR amounts for any list of custom milestone stages using BigInt.
+ * When percentages total 100%, the final stage takes the exact remainder so the sum
+ * matches totalStr to the exact cent.
+ */
+export function computeStageAmounts(totalStr: string, stages: MilestoneStageDef[]): string[] {
+  const total = toCents(totalStr) ?? BigInt(0);
+  if (stages.length === 0) return [];
+
+  const pctSumBps = stages.reduce((acc, s) => acc + BigInt(Math.round(s.percentage * 100)), BigInt(0));
+  const isFull100 = pctSumBps === BigInt(10000);
+
+  const amounts: bigint[] = [];
+  let allocated = BigInt(0);
+
+  stages.forEach((stage, idx) => {
+    if (isFull100 && idx === stages.length - 1) {
+      amounts.push(total - allocated);
+    } else {
+      const bps = BigInt(Math.round(stage.percentage * 100));
+      const part = (total * bps + BigInt(5000)) / BigInt(10000);
+      amounts.push(part);
+      allocated += part;
+    }
+  });
+
+  return amounts.map(fromCents);
+}
+
+/** Exact LKR amount for a single stage percentage, optionally capped to invoice outstanding. */
+export function calculateStageAmount(baseTotal: string, percentage: number, maxCap?: string | null): string {
+  const total = toCents(baseTotal) ?? BigInt(0);
+  const bps = BigInt(Math.round(percentage * 100));
+  let part = (total * bps + BigInt(5000)) / BigInt(10000);
+
+  if (maxCap) {
+    const cap = toCents(maxCap) ?? BigInt(0);
+    if (cap >= BigInt(0) && part > cap) {
+      part = cap;
+    }
+  }
+  return fromCents(part);
+}
+
 const ONES = [
   "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
   "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
