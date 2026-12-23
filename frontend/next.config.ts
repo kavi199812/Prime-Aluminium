@@ -1,26 +1,17 @@
 import type { NextConfig } from "next";
 
-const isProd = process.env.NODE_ENV === "production";
-
-const securityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
-  // Modern equivalent of X-Frame-Options plus a few safe, non-breaking restrictions.
-  {
-    key: "Content-Security-Policy",
-    value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
-  },
-  ...(isProd ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }] : []),
-];
-
+/**
+ * Static export build (`frontend/out/`) so the entire Prime Aluminium monorepo
+ * deploys cleanly on a single Hostinger hPanel `public_html` alongside Laravel 11
+ * (`/api/*` & `/sanctum/*` -> Laravel PHP; `/` -> `frontend/out/`).
+ * Security headers are enforced in root `.htaccess` (Hostinger) & `deploy/nginx.conf` (VPS).
+ */
 const nextConfig: NextConfig = {
+  output: "export",
+  trailingSlash: true,
+  images: { unoptimized: true },
   poweredByHeader: false,
   reactStrictMode: true,
-  async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
-  },
 };
 
 export default nextConfig;

@@ -366,13 +366,13 @@ function NewQuotationInner() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Link href={`/quotations/${created.id}/print`} target="_blank" rel="noopener noreferrer">
+              <Link href={`/quotations/print?id=${created.id}`} target="_blank" rel="noopener noreferrer">
                 <Button>
                   <Printer className="mr-2 h-4 w-4" aria-hidden />
                   Open A4 Print / PDF
                 </Button>
               </Link>
-              <Link href={`/projects/${created.project_id}?tab=documents`}>
+              <Link href={`/projects/view?id=${created.project_id}&tab=documents`}>
                 <Button variant="outline">Open Project Hub</Button>
               </Link>
               <Button variant="outline" onClick={resetForm}>

@@ -150,12 +150,12 @@ export default function ProjectsPage() {
                     return (
                       <tr key={p.id} className="hover:bg-[#FAFBFD]">
                         <td className="py-3.5 pr-4 align-top whitespace-nowrap font-mono text-xs font-semibold text-slate-900">
-                          <Link href={`/projects/${p.id}`} className="hover:text-[#7C5CFA] hover:underline">
+                          <Link href={`/projects/view?id=${p.id}`} className="hover:text-[#7C5CFA] hover:underline">
                             {p.project_code}
                           </Link>
                         </td>
                         <td className="py-3.5 pr-4 align-top">
-                          <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-[#7C5CFA]">
+                          <Link href={`/projects/view?id=${p.id}`} className="font-medium text-slate-900 hover:text-[#7C5CFA]">
                             {p.title}
                           </Link>
                           <div className="text-xs text-slate-400">{p.customer?.name ?? "—"}</div>
@@ -189,7 +189,7 @@ export default function ProjectsPage() {
                           </>
                         )}
                         <td className="py-3.5 align-top text-right whitespace-nowrap">
-                          <Link href={`/projects/${p.id}`}>
+                          <Link href={`/projects/view?id=${p.id}`}>
                             <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
                               Hub
                               <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />

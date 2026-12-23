@@ -13,9 +13,8 @@
 # testing
 /coverage
 
-# next.js
+# next.js (keep /out/ tracked so Hostinger hPanel single-click Git Deploy serves the static build directly)
 /.next/
-/out/
 
 # production
 /build

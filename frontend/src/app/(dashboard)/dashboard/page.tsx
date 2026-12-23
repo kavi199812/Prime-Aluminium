@@ -251,7 +251,7 @@ function ProjectFinancialChartCard({ rows }: { rows: DashboardProjectProfitabili
                 return (
                   <Link
                     key={row.project_id}
-                    href={`/projects/${row.project_id}`}
+                    href={`/projects/view?id=${row.project_id}`}
                     title={`${row.project_code} (${row.customer_name})\nBudget: ${formatLKR(row.budget)}\nPaid: ${formatLKR(row.paid_amount)}\nExpenses: ${formatLKR(row.total_expenses)}\nNet Profit: ${formatLKR(row.net_profit)}`}
                     className="group flex h-full flex-col items-center justify-end gap-2"
                   >
@@ -429,7 +429,7 @@ export default function DashboardPage() {
                           {initials(p.customer?.name ?? p.title)}
                         </div>
                         <div>
-                          <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-[#7C5CFA]">
+                          <Link href={`/projects/view?id=${p.id}`} className="font-medium text-slate-900 hover:text-[#7C5CFA]">
                             {p.title}
                           </Link>
                           <p className="text-xs text-slate-400">
@@ -668,7 +668,7 @@ export default function DashboardPage() {
                                 <div className="min-w-0">
                                   <p className="truncate font-medium text-slate-900">{row.customer_name}</p>
                                   <Link
-                                    href={`/projects/${row.project_id}`}
+                                    href={`/projects/view?id=${row.project_id}`}
                                     className="block truncate text-xs text-slate-400 hover:text-[#7C5CFA]"
                                   >
                                     {row.project_code} · {row.project_title}
@@ -688,7 +688,7 @@ export default function DashboardPage() {
                               {formatLKR(row.pending)}
                             </td>
                             <td className="py-3.5 text-right whitespace-nowrap">
-                              <Link href={`/projects/${row.project_id}?tab=payments&action=record`}>
+                              <Link href={`/projects/view?id=${row.project_id}&tab=payments&action=record`}>
                                 <Button
                                   size="sm"
                                   className="h-8 rounded-xl bg-[#7C5CFA] px-3 text-xs font-medium text-white hover:bg-[#6D4AE8]"
@@ -796,7 +796,7 @@ export default function DashboardPage() {
                                   </div>
                                   <div className="min-w-0">
                                     <Link
-                                      href={`/projects/${row.project_id}`}
+                                      href={`/projects/view?id=${row.project_id}`}
                                       className="block truncate font-medium text-slate-900 hover:text-[#7C5CFA]"
                                     >
                                       {row.title}

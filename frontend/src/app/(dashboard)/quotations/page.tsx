@@ -162,7 +162,7 @@ export default function QuotationsPage() {
           <span>{banner.text}</span>
           <div className="flex items-center gap-2">
             {banner.invoiceId && (
-              <Link href={`/invoices/${banner.invoiceId}/print`} target="_blank" rel="noopener noreferrer">
+              <Link href={`/invoices/print?id=${banner.invoiceId}`} target="_blank" rel="noopener noreferrer">
                 <Button size="sm" variant="outline" className="border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100">
                   <Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                   Print {banner.invoiceNumber}
@@ -255,7 +255,7 @@ export default function QuotationsPage() {
                           <div>{q.quote_number}</div>
                           {q.invoice && (
                             <Link
-                              href={`/invoices/${q.invoice.id}/print`}
+                              href={`/invoices/print?id=${q.invoice.id}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="mt-1 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
@@ -266,7 +266,7 @@ export default function QuotationsPage() {
                           )}
                         </td>
                         <td className="py-3 pr-4 align-top">
-                          <Link href={`/projects/${q.project_id}`} className="group block">
+                          <Link href={`/projects/view?id=${q.project_id}`} className="group block">
                             <div className="font-medium text-slate-900 transition-colors group-hover:text-[#7C5CFA]">
                               {q.project?.customer?.name ?? "—"}
                             </div>
@@ -301,7 +301,7 @@ export default function QuotationsPage() {
                         </td>
                         <td className="py-3 align-top text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            <Link href={`/quotations/${q.id}/print`} target="_blank" rel="noopener noreferrer">
+                            <Link href={`/quotations/print?id=${q.id}`} target="_blank" rel="noopener noreferrer">
                               <Button size="sm" variant="outline" title="Print / Save A4 PDF">
                                 <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                                 Print

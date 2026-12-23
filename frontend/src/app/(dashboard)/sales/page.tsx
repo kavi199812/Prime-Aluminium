@@ -456,7 +456,7 @@ export default function SalesPage() {
                               <td className="py-3.5 pr-4">
                                 <p className="font-medium text-slate-900">{p.project?.customer?.name ?? "—"}</p>
                                 <Link
-                                  href={`/projects/${p.project_id}`}
+                                  href={`/projects/view?id=${p.project_id}`}
                                   className="text-xs text-slate-400 hover:text-[#7C5CFA]"
                                 >
                                   {p.project ? `${p.project.project_code} · ${p.project.title}` : `Project #${p.project_id}`}
@@ -487,7 +487,7 @@ export default function SalesPage() {
                                 </span>
                               </td>
                               <td className="py-3.5 text-right whitespace-nowrap">
-                                <Link href={`/payments/${p.id}/print`} target="_blank" rel="noopener noreferrer">
+                                <Link href={`/payments/print?id=${p.id}`} target="_blank" rel="noopener noreferrer">
                                   <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
                                     <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                                     Receipt
@@ -526,7 +526,7 @@ export default function SalesPage() {
                           </td>
                           <td className="py-3.5 pr-4">
                             <p className="font-medium text-slate-900">{inv.project?.customer?.name ?? "—"}</p>
-                            <Link href={`/projects/${inv.project_id}`} className="text-xs text-slate-400 hover:text-[#7C5CFA]">
+                            <Link href={`/projects/view?id=${inv.project_id}`} className="text-xs text-slate-400 hover:text-[#7C5CFA]">
                               {inv.project ? `${inv.project.project_code} · ${inv.project.title}` : `Project #${inv.project_id}`}
                             </Link>
                           </td>
@@ -546,7 +546,7 @@ export default function SalesPage() {
                             </span>
                           </td>
                           <td className="py-3.5 text-right whitespace-nowrap">
-                            <Link href={`/invoices/${inv.id}/print`} target="_blank" rel="noopener noreferrer">
+                            <Link href={`/invoices/print?id=${inv.id}`} target="_blank" rel="noopener noreferrer">
                               <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
                                 <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                                 Print

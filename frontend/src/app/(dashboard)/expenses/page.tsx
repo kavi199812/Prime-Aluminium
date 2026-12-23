@@ -447,7 +447,7 @@ export default function ExpensesPage() {
                         <td className="py-3.5 pr-4 whitespace-nowrap text-xs">
                           {exp.project ? (
                             <Link
-                              href={`/projects/${exp.project.id}?tab=expenses`}
+                              href={`/projects/view?id=${exp.project.id}&tab=expenses`}
                               className="font-medium text-slate-700 hover:text-[#7C5CFA]"
                             >
                               <span className="font-mono font-semibold">{exp.project.project_code}</span>

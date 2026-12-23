@@ -6,7 +6,13 @@ import axios, { AxiosError } from "axios";
  *  - withXSRFToken: axios copies the XSRF-TOKEN cookie into X-XSRF-TOKEN on every request
  *  - NEVER store tokens in localStorage/sessionStorage.
  */
-export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const rawOrigin = process.env.NEXT_PUBLIC_API_URL;
+// In production static build (single Hostinger domain), default to same-origin ("").
+// In local `next dev`, default to Laravel on http://localhost:8000.
+export const API_ORIGIN =
+  rawOrigin === "same-origin" || rawOrigin === ""
+    ? ""
+    : rawOrigin ?? (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000");
 
 export const api = axios.create({
   baseURL: `${API_ORIGIN}/api/v1`,

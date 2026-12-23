@@ -1,0 +1,57 @@
+# =============================================================================
+# Prime Aluminium (Pvt) Ltd. — Single-hPanel Production Routing (.htaccess)
+# Routes:
+#   - /api/*, /sanctum/*, /up  -> Laravel 11 API (backend/public/index.php)
+#   - Everything else          -> Next.js 15 Static Frontend (frontend/out/)
+# Blocks direct web access to dotfiles (.env, .git) and backend/frontend source.
+# =============================================================================
+
+Options -Indexes -MultiViews
+
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "DENY"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+    Header always set Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    Header always unset X-Powered-By
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Pass Authorization header through to PHP
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # 1. Force HTTPS
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # 2. Block direct web access to dotfiles (.env, .git, .cursorrules) and internal folders
+    RewriteCond %{THE_REQUEST} \s/(backend|frontend|deploy)(/|\s|\?) [NC,OR]
+    RewriteCond %{THE_REQUEST} \s/\. [NC,OR]
+    RewriteCond %{REQUEST_URI} (^|/)\.(?!well-known) [NC]
+    RewriteRule ^ - [R=404,L]
+
+    # 3. Route Laravel API, Sanctum CSRF cookie, and Health Check to Laravel front controller
+    RewriteRule ^(api|sanctum|up)(/.*)?$ backend/public/index.php [L,QSA]
+
+    # 4. Serve static Next.js frontend files from frontend/out/
+    # Root / -> frontend/out/index.html
+    RewriteRule ^$ frontend/out/index.html [L,QSA]
+
+    # Exact file inside frontend/out/ (e.g. /_next/static/..., /logo.png, /icon.png)
+    RewriteCond %{DOCUMENT_ROOT}/frontend/out/$1 -f
+    RewriteRule ^(.*)$ frontend/out/$1 [L,QSA]
+
+    # Directory route inside frontend/out/ (e.g. /login, /dashboard, /projects/view?id=1)
+    RewriteCond %{DOCUMENT_ROOT}/frontend/out/$1/index.html -f
+    RewriteRule ^(.*?)/?$ frontend/out/$1/index.html [L,QSA]
+
+    # Fallback 404 page
+    RewriteCond %{REQUEST_URI} !^/frontend/out/
+    RewriteCond %{REQUEST_URI} !^/backend/public/
+    RewriteRule ^ frontend/out/404.html [R=404,L]
+</IfModule>

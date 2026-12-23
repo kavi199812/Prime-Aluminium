@@ -167,7 +167,7 @@ export default function InvoicesPage() {
                         </td>
                         <td className="py-3.5 pr-4 align-top">
                           <Link
-                            href={`/projects/${inv.project_id}`}
+                            href={`/projects/view?id=${inv.project_id}`}
                             className="group block"
                           >
                             <div className="font-medium text-slate-900 transition-colors group-hover:text-[#7C5CFA]">
@@ -197,7 +197,7 @@ export default function InvoicesPage() {
                           </span>
                         </td>
                         <td className="py-3.5 align-top text-right whitespace-nowrap">
-                          <Link href={`/invoices/${inv.id}/print`} target="_blank" rel="noopener noreferrer">
+                          <Link href={`/invoices/print?id=${inv.id}`} target="_blank" rel="noopener noreferrer">
                             <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
                               <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                               Print A4
