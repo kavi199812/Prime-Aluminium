@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -71,20 +72,26 @@ function makeRow(): LineItemDraft {
   };
 }
 
-export default function NewQuotationPage() {
+function NewQuotationInner() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
   const canCreate = user?.role === "owner" || user?.role === "estimator";
+
+  const preselectedProjectId = searchParams.get("project_id") ?? "";
+  const preselectedVariation = searchParams.get("variation") === "1";
 
   const [mode, setMode] = useState<BuilderMode>("quick_word");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingRefs, setLoadingRefs] = useState(true);
 
-  // Project / Customer selection
-  const [projectMode, setProjectMode] = useState<"new" | "existing">("new");
+  // Project / Customer selection (auto-switches to Existing Project if ?project_id=... is present)
+  const [projectMode, setProjectMode] = useState<"new" | "existing">(preselectedProjectId ? "existing" : "new");
   const [customerId, setCustomerId] = useState<string>("");
-  const [existingProjectId, setExistingProjectId] = useState<string>("");
+  const [existingProjectId, setExistingProjectId] = useState<string>(preselectedProjectId);
   const [projectTitle, setProjectTitle] = useState("");
+  const [isVariation, setIsVariation] = useState<boolean>(preselectedVariation);
+  const [variationTitle, setVariationTitle] = useState<string>("");
 
   // Quick customer inline creator
   const [showNewCustomer, setShowNewCustomer] = useState(false);
@@ -255,11 +262,16 @@ export default function NewQuotationPage() {
         });
         projectId = projRes.data.data.id;
         setProjects((prev) => [projRes.data.data, ...prev]);
-      } else {
+      } else if (editingStages) {
         await api.patch(`/projects/${projectId}/milestones`, {
           payment_milestones: cleanedStages,
         });
       }
+
+      const variationFields =
+        projectMode === "existing" && isVariation
+          ? { is_variation: true, variation_title: variationTitle.trim() || null }
+          : { is_variation: false, variation_title: null };
 
       const payload =
         mode === "quick_word"
@@ -268,6 +280,7 @@ export default function NewQuotationPage() {
               issue_date: issueDate,
               valid_until: validUntil || null,
               is_external_word: true,
+              ...variationFields,
               status,
               terms_conditions: terms.trim() || null,
               scope_summary: scopeSummary.trim(),
@@ -278,6 +291,7 @@ export default function NewQuotationPage() {
               issue_date: issueDate,
               valid_until: validUntil || null,
               is_external_word: false,
+              ...variationFields,
               status,
               terms_conditions: terms.trim() || null,
               items: items.map((r) => ({
@@ -358,12 +372,15 @@ export default function NewQuotationPage() {
                   Open A4 Print / PDF
                 </Button>
               </Link>
+              <Link href={`/projects/${created.project_id}?tab=documents`}>
+                <Button variant="outline">Open Project Hub</Button>
+              </Link>
               <Button variant="outline" onClick={resetForm}>
                 <Plus className="mr-2 h-4 w-4" aria-hidden />
                 Create Another
               </Button>
               <Link href="/quotations">
-                <Button variant="ghost">Back to Quotations</Button>
+                <Button variant="ghost">All Quotations</Button>
               </Link>
             </div>
           </CardContent>
@@ -463,21 +480,49 @@ export default function NewQuotationPage() {
                 Loading customers and projects…
               </div>
             ) : projectMode === "existing" ? (
-              <div className="space-y-2">
-                <Label htmlFor="existing-project">Project</Label>
-                <select
-                  id="existing-project"
-                  value={existingProjectId}
-                  onChange={(e) => setExistingProjectId(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  <option value="">Select an existing project…</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.project_code} — {p.title} ({p.customer?.name ?? "Customer"})
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="existing-project">Project</Label>
+                  <select
+                    id="existing-project"
+                    value={existingProjectId}
+                    onChange={(e) => setExistingProjectId(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    <option value="">Select an existing project…</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.project_code} — {p.title} ({p.customer?.name ?? "Customer"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3.5 space-y-3">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-900">
+                    <input
+                      type="checkbox"
+                      checked={isVariation}
+                      onChange={(e) => setIsVariation(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#7C5CFA]"
+                    />
+                    <span>Mark as Variation / Additional Work (billed as a separate Variation Invoice)</span>
+                  </label>
+                  {isVariation && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="variation-title" className="text-xs">
+                        Variation Title / Summary
+                      </Label>
+                      <Input
+                        id="variation-title"
+                        value={variationTitle}
+                        onChange={(e) => setVariationTitle(e.target.value)}
+                        placeholder="e.g. Variation #1 — Extra Pantry Glass Partition & Shower Cubicle"
+                        className="bg-white"
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="grid gap-4 md:grid-cols-2">
@@ -818,5 +863,20 @@ export default function NewQuotationPage() {
         </div>
       </form>
     </div>
+  );
+}
+
+export default function NewQuotationPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-20 text-slate-500">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#7C5CFA]" aria-hidden />
+          Loading quotation builder…
+        </div>
+      }
+    >
+      <NewQuotationInner />
+    </Suspense>
   );
 }

@@ -156,8 +156,8 @@ export default function InvoicesPage() {
                   {filtered.map((inv) => {
                     const st = STATUS_STYLE[inv.status];
                     return (
-                      <tr key={inv.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-4 align-top font-mono text-xs font-semibold text-slate-900">
+                      <tr key={inv.id} className="hover:bg-[#FAFBFD]">
+                        <td className="py-3.5 pr-4 align-top whitespace-nowrap font-mono text-xs font-semibold text-slate-900">
                           <div>{inv.invoice_number}</div>
                           {inv.quotation && (
                             <div className="mt-0.5 text-[11px] font-normal text-slate-400">
@@ -165,33 +165,40 @@ export default function InvoicesPage() {
                             </div>
                           )}
                         </td>
-                        <td className="py-3 pr-4 align-top">
-                          <div className="font-medium text-slate-900">{inv.project?.customer?.name ?? "—"}</div>
-                          <div className="text-xs text-slate-500">
-                            {inv.project ? `${inv.project.project_code} · ${inv.project.title}` : `Project #${inv.project_id}`}
-                          </div>
+                        <td className="py-3.5 pr-4 align-top">
+                          <Link
+                            href={`/projects/${inv.project_id}`}
+                            className="group block"
+                          >
+                            <div className="font-medium text-slate-900 transition-colors group-hover:text-[#7C5CFA]">
+                              {inv.project?.customer?.name ?? "—"}
+                            </div>
+                            <div className="text-xs text-slate-500 transition-colors group-hover:text-[#7C5CFA] group-hover:underline">
+                              {inv.project ? `${inv.project.project_code} · ${inv.project.title}` : `Project #${inv.project_id}`}
+                            </div>
+                          </Link>
                         </td>
-                        <td className="py-3 pr-4 align-top text-xs text-slate-600">
+                        <td className="py-3.5 pr-4 align-top whitespace-nowrap text-xs text-slate-600">
                           <div>{formatDate(inv.issue_date)}</div>
                           <div className="text-slate-400">Due: {formatDate(inv.due_date)}</div>
                         </td>
-                        <td className="py-3 pr-4 align-top text-right font-mono text-xs font-medium tabular-nums text-slate-900">
+                        <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-medium tabular-nums text-slate-900">
                           {formatLKR(inv.total_amount)}
                         </td>
-                        <td className="py-3 pr-4 align-top text-right font-mono text-xs tabular-nums text-emerald-700">
+                        <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-emerald-700">
                           {formatLKR(inv.paid_amount)}
                         </td>
-                        <td className="py-3 pr-4 align-top text-right font-mono text-xs font-semibold tabular-nums text-slate-900">
+                        <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-slate-900">
                           {formatLKR(inv.outstanding)}
                         </td>
-                        <td className="py-3 pr-4 align-top">
+                        <td className="py-3.5 pr-4 align-top whitespace-nowrap">
                           <span className={`inline-flex rounded-lg px-2.5 py-0.5 text-xs font-medium ${st.className}`}>
                             {st.label}
                           </span>
                         </td>
-                        <td className="py-3 align-top text-right">
+                        <td className="py-3.5 align-top text-right whitespace-nowrap">
                           <Link href={`/invoices/${inv.id}/print`} target="_blank" rel="noopener noreferrer">
-                            <Button size="sm" variant="outline">
+                            <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
                               <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
                               Print A4
                             </Button>

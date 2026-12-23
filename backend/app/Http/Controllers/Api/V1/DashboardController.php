@@ -38,6 +38,13 @@ class DashboardController extends Controller
                 ->sum('total_amount')
         );
 
+        $allTimeRevenue = Money::norm(
+            DB::table('payments')
+                ->whereNull('deleted_at')
+                ->where('status', 'valid')
+                ->sum('amount')
+        );
+
         $revenue = Money::norm(
             DB::table('payments')
                 ->whereNull('deleted_at')
@@ -88,14 +95,12 @@ class DashboardController extends Controller
             ->whereIn('status', ['quoted', 'confirmed', 'in_progress'])
             ->count();
 
-        // Client-level receivables (filtered by invoice issue_date when date filter is active)
+        // Client-level receivables: ALWAYS all currently open (unpaid/partial) invoices — overdue debt never disappears when viewing "This Month".
         $clientRows = DB::table('invoices')
             ->join('projects', 'projects.id', '=', 'invoices.project_id')
             ->join('customers', 'customers.id', '=', 'projects.customer_id')
             ->whereNull('invoices.deleted_at')
             ->whereIn('invoices.status', ['unpaid', 'partial'])
-            ->when($from, fn ($q) => $q->whereDate('invoices.issue_date', '>=', $from))
-            ->when($to, fn ($q) => $q->whereDate('invoices.issue_date', '<=', $to))
             ->groupBy('customers.id', 'customers.name')
             ->selectRaw('customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.paid_amount) AS pending')
             ->orderByDesc('pending')
@@ -128,8 +133,6 @@ class DashboardController extends Controller
             ->whereNull('invoices.deleted_at')
             ->whereNull('projects.deleted_at')
             ->whereIn('invoices.status', ['unpaid', 'partial'])
-            ->when($from, fn ($q) => $q->whereDate('invoices.issue_date', '>=', $from))
-            ->when($to, fn ($q) => $q->whereDate('invoices.issue_date', '<=', $to))
             ->groupBy('projects.id', 'projects.project_code', 'projects.title', 'customers.id', 'customers.name', 'lp.last_payment_date')
             ->selectRaw('projects.id AS project_id, projects.project_code, projects.title AS project_title, customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.paid_amount) AS pending, lp.last_payment_date')
             ->orderByDesc('pending')
@@ -149,20 +152,18 @@ class DashboardController extends Controller
             ];
         }
 
-        // Project Profitability Overview (Budget vs Actual Expenses vs Net Profit Margin %)
+        // Project Profitability Overview: ALWAYS cumulative lifetime expenses & payments vs lifetime contract budget
+        // so margin % and collected % are mathematically accurate regardless of the period date filter.
         $expSub = DB::table('expenses')
             ->whereNull('deleted_at')
             ->where('status', 'valid')
-            ->when($from, fn ($q) => $q->whereDate('expense_date', '>=', $from))
-            ->when($to, fn ($q) => $q->whereDate('expense_date', '<=', $to))
+            ->whereNotNull('project_id')
             ->groupBy('project_id')
             ->selectRaw('project_id, SUM(amount) AS total_expenses');
 
         $paySub = DB::table('payments')
             ->whereNull('deleted_at')
             ->where('status', 'valid')
-            ->when($from, fn ($q) => $q->whereDate('payment_date', '>=', $from))
-            ->when($to, fn ($q) => $q->whereDate('payment_date', '<=', $to))
             ->groupBy('project_id')
             ->selectRaw('project_id, SUM(amount) AS paid_amount');
 
@@ -213,6 +214,7 @@ class DashboardController extends Controller
                 'by_project' => $byProject,
             ],
             'total_revenue' => $revenue,
+            'all_time_revenue' => $allTimeRevenue,
             'total_expenses' => $expenses,
             'expenses_breakdown' => [
                 'salaries' => $salariesTotal,

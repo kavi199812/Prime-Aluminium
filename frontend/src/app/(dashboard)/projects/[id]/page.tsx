@@ -7,8 +7,12 @@ import {
   ArrowLeft,
   Ban,
   Banknote,
+  CheckCircle2,
+  FileCheck2,
+  FilePlus2,
   FileText,
   Loader2,
+  Lock,
   Plus,
   Printer,
   Receipt,
@@ -108,9 +112,15 @@ export default function ProjectDetailsHubPage() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const canViewFinancials = user?.permissions.view_financials ?? false;
+  const canCreateQuote = user?.role === "owner" || user?.role === "estimator";
+  const canConvertQuote = user?.role === "owner" || user?.role === "accountant";
 
-  const initialTab = searchParams.get("tab") === "expenses" ? "expenses" : "payments";
-  const [activeTab, setActiveTab] = useState<"payments" | "expenses">(initialTab);
+  const tabParam = searchParams.get("tab");
+  const initialTab: "payments" | "expenses" | "documents" =
+    tabParam === "expenses" ? "expenses" : tabParam === "documents" ? "documents" : canViewFinancials ? "payments" : "documents";
+  const [activeTab, setActiveTab] = useState<"payments" | "expenses" | "documents">(initialTab);
+  const [convertingQuoteId, setConvertingQuoteId] = useState<number | null>(null);
+  const [approvingQuoteId, setApprovingQuoteId] = useState<number | null>(null);
 
   const [project, setProject] = useState<Project | null>(null);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -190,10 +200,40 @@ export default function ProjectDetailsHubPage() {
     [project?.payment_milestones],
   );
 
+  /** Zero-based indices of milestone stages that already have a valid (non-void) receipt. */
+  const paidStageIndices = useMemo(() => {
+    const valid = payments.filter((p) => p.status === "valid");
+    const paid = new Set<number>();
+    projectStages.forEach((stage, idx) => {
+      const expected = `${stage.label} (${stage.percentage}%)`;
+      const matched = valid.some((p) => {
+        if (p.milestone_label) {
+          return p.milestone_label === expected || p.milestone_label.startsWith(`${stage.label} (`);
+        }
+        return (
+          (idx === 0 && p.milestone_type === "advance_50") ||
+          (idx === 1 && p.milestone_type === "progress_30") ||
+          (idx === 2 && p.milestone_type === "final_20")
+        );
+      });
+      if (matched) paid.add(idx);
+    });
+    return paid;
+  }, [payments, projectStages]);
+
   const payableInvoices = useMemo(
     () => invoices.filter((inv) => inv.status === "unpaid" || inv.status === "partial"),
     [invoices],
   );
+
+  const isFullyPaid = useMemo(() => {
+    if (!project) return false;
+    const totalCents = toCents(project.total_value) ?? BigInt(0);
+    const pendingCents = toCents(project.pending_receivable) ?? BigInt(0);
+    return totalCents > BigInt(0) && pendingCents <= BigInt(0) && payableInvoices.length === 0;
+  }, [project, payableInvoices.length]);
+
+  const canRecordPayment = canViewFinancials && !isFullyPaid && project?.status !== "cancelled";
 
   const selectedInvoice = useMemo(
     () => invoices.find((inv) => String(inv.id) === payInvoiceId) ?? null,
@@ -212,26 +252,79 @@ export default function ProjectDetailsHubPage() {
     [],
   );
 
-  const openPaymentModal = useCallback(() => {
-    const defaultInv = payableInvoices[0] ? String(payableInvoices[0].id) : "";
-    const validCount = payments.filter((p) => p.status === "valid").length;
-    const nextIdx: number | "custom" = validCount < projectStages.length ? validCount : "custom";
+  const openPaymentModal = useCallback(
+    (forcedInvoiceId?: number) => {
+      const defaultInv = forcedInvoiceId
+        ? String(forcedInvoiceId)
+        : payableInvoices[0]
+          ? String(payableInvoices[0].id)
+          : "";
+      const firstUnpaidIdx = projectStages.findIndex((_, idx) => !paidStageIndices.has(idx));
+      const nextIdx: number | "custom" = forcedInvoiceId
+        ? "custom"
+        : firstUnpaidIdx !== -1
+          ? firstUnpaidIdx
+          : "custom";
 
-    setPayInvoiceId(defaultInv);
-    setSelectedStageIdx(nextIdx);
-    setCustomStageLabel("");
-    setPayAmount(computeStageSuggested(defaultInv, nextIdx, projectStages, invoices, project));
-    setPayDate(todayIso());
-    setPayMethod("bank_transfer");
-    setPayRef("");
-    setEditingStages(false);
-    setDraftStages(projectStages.map((s) => ({ ...s })));
-    setPayModalOpen(true);
-  }, [payableInvoices, payments, projectStages, computeStageSuggested, invoices, project]);
+      const targetInv = forcedInvoiceId ? invoices.find((i) => i.id === forcedInvoiceId) : null;
 
-  // Honor deep link from Dashboard (?tab=payments&action=record)
+      setPayInvoiceId(defaultInv);
+      setSelectedStageIdx(nextIdx);
+      setCustomStageLabel(
+        targetInv?.quotation?.is_variation && targetInv.quotation.variation_title
+          ? `Variation: ${targetInv.quotation.variation_title}`
+          : "",
+      );
+      setPayAmount(
+        targetInv
+          ? targetInv.outstanding
+          : computeStageSuggested(defaultInv, nextIdx, projectStages, invoices, project),
+      );
+      setPayDate(todayIso());
+      setPayMethod("bank_transfer");
+      setPayRef("");
+      setEditingStages(false);
+      setDraftStages(projectStages.map((s) => ({ ...s })));
+      setPayModalOpen(true);
+    },
+    [payableInvoices, paidStageIndices, projectStages, computeStageSuggested, invoices, project],
+  );
+
+  async function handleApproveQuotation(q: Quotation) {
+    setApprovingQuoteId(q.id);
+    setError(null);
+    try {
+      await api.patch(`/quotations/${q.id}`, { status: "approved" });
+      setBanner({ text: `${q.quote_number} approved. You can now convert it to an invoice.` });
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setApprovingQuoteId(null);
+    }
+  }
+
+  async function handleConvertQuotation(q: Quotation) {
+    setConvertingQuoteId(q.id);
+    setError(null);
+    try {
+      const res = await api.post<{ data: Invoice }>(`/quotations/${q.id}/convert-to-invoice`, {
+        issue_date: todayIso(),
+      });
+      setBanner({
+        text: `Converted ${q.quote_number} to Invoice ${res.data.data.invoice_number} and updated Project Value.`,
+      });
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setConvertingQuoteId(null);
+    }
+  }
+
+  // Honor deep link from Dashboard (?tab=payments&action=record) only if payment is still due
   useEffect(() => {
-    if (!loading && project && canViewFinancials && searchParams.get("action") === "record") {
+    if (!loading && project && canRecordPayment && searchParams.get("action") === "record") {
       setActiveTab("payments");
       openPaymentModal();
     }
@@ -273,8 +366,10 @@ export default function ProjectDetailsHubPage() {
       });
       setProject((prev) => (prev ? { ...prev, payment_milestones: res.data.data.payment_milestones } : prev));
       setEditingStages(false);
-      setSelectedStageIdx(0);
-      setPayAmount(computeStageSuggested(payInvoiceId, 0, cleaned, invoices, project));
+      const nextUnpaid = cleaned.findIndex((_, idx) => !paidStageIndices.has(idx));
+      const pickIdx: number | "custom" = nextUnpaid !== -1 ? nextUnpaid : "custom";
+      setSelectedStageIdx(pickIdx);
+      setPayAmount(computeStageSuggested(payInvoiceId, pickIdx, cleaned, invoices, project));
       setBanner({ text: `Updated project payment schedule to ${cleaned.length} stage(s).` });
     } catch (err) {
       setError(getErrorMessage(err));
@@ -461,6 +556,14 @@ export default function ProjectDetailsHubPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {canCreateQuote && project.status !== "cancelled" && (
+            <Link href={`/quotations/new?project_id=${project.id}&variation=1`}>
+              <Button variant="outline" size="sm" className="rounded-xl border-violet-200 bg-violet-50/70 text-[#6D4AE8] hover:bg-violet-100">
+                <FilePlus2 className="mr-1.5 h-4 w-4" aria-hidden />
+                Add Variation / Extra Work
+              </Button>
+            </Link>
+          )}
           {quotations[0] && (
             <Link href={`/quotations/${quotations[0].id}/print`} target="_blank" rel="noopener noreferrer">
               <Button variant="outline" size="sm">
@@ -477,11 +580,19 @@ export default function ProjectDetailsHubPage() {
               </Button>
             </Link>
           )}
-          {canViewFinancials && (
-            <Button size="sm" onClick={openPaymentModal}>
+          {canRecordPayment ? (
+            <Button size="sm" onClick={() => openPaymentModal()}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden />
               Record Payment
             </Button>
+          ) : (
+            canViewFinancials &&
+            isFullyPaid && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="h-4 w-4" aria-hidden />
+                Fully Paid
+              </span>
+            )
           )}
         </div>
       </div>
@@ -546,55 +657,81 @@ export default function ProjectDetailsHubPage() {
         </Card>
       )}
 
-      {/* Financial Tabs (owner & accountant only; backend also enforces 403 for estimators) */}
-      {canViewFinancials ? (
-        <div className="space-y-4">
-          <div role="tablist" aria-label="Project financial tabs" className="inline-flex rounded-xl bg-[#F4F5F8] p-1">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "payments"}
-              onClick={() => setActiveTab("payments")}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
-                activeTab === "payments"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <Receipt className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
-              Milestone Payments ({payments.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "expenses"}
-              onClick={() => setActiveTab("expenses")}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
-                activeTab === "expenses"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <Banknote className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
-              Project Expenses ({expenses.length})
-            </button>
-          </div>
+      {/* Tabs: Milestone Payments, Project Expenses (finance roles), and Quotations & Variations (all roles) */}
+      <div className="space-y-4">
+        <div role="tablist" aria-label="Project tabs" className="inline-flex flex-wrap rounded-xl bg-[#F4F5F8] p-1">
+          {canViewFinancials && (
+            <>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "payments"}
+                onClick={() => setActiveTab("payments")}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
+                  activeTab === "payments"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <Receipt className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
+                Milestone Payments ({payments.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "expenses"}
+                onClick={() => setActiveTab("expenses")}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
+                  activeTab === "expenses"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <Banknote className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
+                Project Expenses ({expenses.length})
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "documents"}
+            onClick={() => setActiveTab("documents")}
+            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
+              activeTab === "documents"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <FileText className="h-4 w-4 text-[#7C5CFA]" aria-hidden />
+            Quotations &amp; Variations ({quotations.length})
+          </button>
+        </div>
 
-          {/* TAB 1: Milestone Payments */}
-          {activeTab === "payments" && (
-            <Card>
-              <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <CardTitle className="text-base">Milestone Payments &amp; Receipts</CardTitle>
-                  <CardDescription>
-                    Receipts are immutable once issued. Corrections require voiding with a mandatory reason.
-                  </CardDescription>
-                </div>
-                <Button size="sm" onClick={openPaymentModal}>
+        {/* TAB 1: Milestone Payments */}
+        {canViewFinancials && activeTab === "payments" && (
+          <Card>
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="text-base">Milestone Payments &amp; Receipts</CardTitle>
+                <CardDescription>
+                  Receipts are immutable once issued. Corrections require voiding with a mandatory reason.
+                </CardDescription>
+              </div>
+              {canRecordPayment ? (
+                <Button size="sm" onClick={() => openPaymentModal()}>
                   <Plus className="mr-1.5 h-4 w-4" aria-hidden />
                   Record Payment
                 </Button>
-              </CardHeader>
+              ) : (
+                isFullyPaid && (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" aria-hidden />
+                    All Payments Settled
+                  </span>
+                )
+              )}
+            </CardHeader>
               <CardContent>
                 {payments.length === 0 ? (
                   <div className="py-10 text-center text-sm text-slate-500">
@@ -697,7 +834,7 @@ export default function ProjectDetailsHubPage() {
           )}
 
           {/* TAB 2: Project Expenses */}
-          {activeTab === "expenses" && (
+          {canViewFinancials && activeTab === "expenses" && (
             <div className="space-y-6">
               {/* Category breakdown pills */}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -877,14 +1014,206 @@ export default function ProjectDetailsHubPage() {
               </Card>
             </div>
           )}
+
+          {/* TAB 3: Quotations, Variations & Linked Invoices */}
+          {activeTab === "documents" && (
+            <div className="space-y-6">
+              <Card>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle className="text-base">Quotations &amp; Variation Orders</CardTitle>
+                    <CardDescription>
+                      Original contract quotation plus any additional variation work added during the project.
+                    </CardDescription>
+                  </div>
+                  {canCreateQuote && project.status !== "cancelled" && (
+                    <Link href={`/quotations/new?project_id=${project.id}&variation=1`}>
+                      <Button size="sm" className="rounded-xl bg-[#7C5CFA] text-white hover:bg-[#6D4AE8]">
+                        <FilePlus2 className="mr-1.5 h-4 w-4" aria-hidden />
+                        Add Variation / Extra Work
+                      </Button>
+                    </Link>
+                  )}
+                </CardHeader>
+                <CardContent>
+                  {quotations.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-slate-500">No quotations linked to this project yet.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-[#ECEFF5] text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            <th className="py-2.5 pr-4">Quote No.</th>
+                            <th className="py-2.5 pr-4">Type &amp; Description</th>
+                            <th className="py-2.5 pr-4">Date</th>
+                            <th className="py-2.5 pr-4 text-right">Amount (LKR)</th>
+                            <th className="py-2.5 pr-4">Status</th>
+                            <th className="py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F3F4F8]">
+                          {quotations.map((q) => (
+                            <tr key={q.id} className="hover:bg-[#FAFBFD]">
+                              <td className="py-3 pr-4 whitespace-nowrap font-mono text-xs font-semibold text-slate-900">
+                                {q.quote_number}
+                              </td>
+                              <td className="py-3 pr-4">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
+                                      q.is_variation
+                                        ? "bg-violet-50 text-[#6D4AE8]"
+                                        : "bg-slate-100 text-slate-700"
+                                    }`}
+                                  >
+                                    {q.is_variation ? "Variation" : "Original Contract"}
+                                  </span>
+                                  {q.variation_title && (
+                                    <span className="text-xs font-medium text-slate-800">{q.variation_title}</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3 pr-4 whitespace-nowrap text-xs text-slate-600">{formatDate(q.issue_date)}</td>
+                              <td className="py-3 pr-4 text-right whitespace-nowrap font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                                {formatLKR(q.total_amount)}
+                              </td>
+                              <td className="py-3 pr-4 whitespace-nowrap text-xs capitalize">
+                                <Badge variant="outline" className="text-[11px]">
+                                  {q.status}
+                                </Badge>
+                              </td>
+                              <td className="py-3 text-right whitespace-nowrap">
+                                <div className="flex flex-wrap justify-end gap-1.5">
+                                  <Link href={`/quotations/${q.id}/print`} target="_blank" rel="noopener noreferrer">
+                                    <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
+                                      <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                      Print
+                                    </Button>
+                                  </Link>
+                                  {canCreateQuote && (q.status === "draft" || q.status === "sent") && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={approvingQuoteId === q.id}
+                                      onClick={() => void handleApproveQuotation(q)}
+                                      className="h-8 rounded-xl border-emerald-200 text-xs text-emerald-700 hover:bg-emerald-50"
+                                    >
+                                      {approvingQuoteId === q.id ? (
+                                        <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                      )}
+                                      Approve
+                                    </Button>
+                                  )}
+                                  {canConvertQuote && q.status === "approved" && !q.invoice && (
+                                    <Button
+                                      size="sm"
+                                      disabled={convertingQuoteId === q.id}
+                                      onClick={() => void handleConvertQuotation(q)}
+                                      className="h-8 rounded-xl bg-[#7C5CFA] text-xs text-white hover:bg-[#6D4AE8]"
+                                    >
+                                      {convertingQuoteId === q.id ? (
+                                        <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <FileCheck2 className="mr-1 h-3.5 w-3.5" />
+                                      )}
+                                      Convert to Invoice
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {canViewFinancials && (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Issued Invoices ({invoices.length})</CardTitle>
+                    <CardDescription>
+                      Original &amp; variation invoices. Each invoice tracks its own balance independently.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {invoices.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-slate-500">No invoices issued yet.</p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-[#ECEFF5] text-xs font-semibold uppercase tracking-wide text-slate-400">
+                              <th className="py-2.5 pr-4">Invoice No.</th>
+                              <th className="py-2.5 pr-4">Date</th>
+                              <th className="py-2.5 pr-4 text-right">Total</th>
+                              <th className="py-2.5 pr-4 text-right">Paid</th>
+                              <th className="py-2.5 pr-4 text-right">Outstanding</th>
+                              <th className="py-2.5 pr-4">Status</th>
+                              <th className="py-2.5 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#F3F4F8]">
+                            {invoices.map((inv) => (
+                              <tr key={inv.id} className="hover:bg-[#FAFBFD]">
+                                <td className="py-3 pr-4 whitespace-nowrap font-mono text-xs font-semibold text-slate-900">
+                                  <div>{inv.invoice_number}</div>
+                                  {inv.quotation?.is_variation && (
+                                    <span className="mt-0.5 inline-flex rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#6D4AE8]">
+                                      Variation{inv.quotation.variation_title ? `: ${inv.quotation.variation_title}` : ""}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 pr-4 whitespace-nowrap text-xs text-slate-600">{formatDate(inv.issue_date)}</td>
+                                <td className="py-3 pr-4 text-right whitespace-nowrap font-mono text-xs font-medium tabular-nums">
+                                  {formatLKR(inv.total_amount)}
+                                </td>
+                                <td className="py-3 pr-4 text-right whitespace-nowrap font-mono text-xs text-emerald-700 tabular-nums">
+                                  {formatLKR(inv.paid_amount)}
+                                </td>
+                                <td className="py-3 pr-4 text-right whitespace-nowrap font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                                  {formatLKR(inv.outstanding)}
+                                </td>
+                                <td className="py-3 pr-4 whitespace-nowrap text-xs capitalize">
+                                  <Badge variant="outline" className="text-[11px]">
+                                    {inv.status}
+                                  </Badge>
+                                </td>
+                                <td className="py-3 text-right whitespace-nowrap">
+                                  <div className="flex justify-end gap-1.5">
+                                    <Link href={`/invoices/${inv.id}/print`} target="_blank" rel="noopener noreferrer">
+                                      <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
+                                        <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                        Print A4
+                                      </Button>
+                                    </Link>
+                                    {(inv.status === "unpaid" || inv.status === "partial") && (
+                                      <Button
+                                        size="sm"
+                                        onClick={() => openPaymentModal(inv.id)}
+                                        className="h-8 rounded-xl bg-[#7C5CFA] text-xs text-white hover:bg-[#6D4AE8]"
+                                      >
+                                        Pay Invoice
+                                      </Button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
         </div>
-      ) : (
-        <Card>
-          <CardContent className="p-6 text-sm text-slate-600">
-            Financial payments, expenses, and profit figures are restricted to Owner and Accountant roles.
-          </CardContent>
-        </Card>
-      )}
 
       {/* Record Payment Modal */}
       {payModalOpen && (
@@ -960,6 +1289,7 @@ export default function ProjectDetailsHubPage() {
                       stages={draftStages}
                       onChange={setDraftStages}
                       previewTotal={selectedInvoice?.total_amount ?? project.total_value}
+                      lockedIndices={paidStageIndices}
                     />
                     <div className="flex justify-end gap-2">
                       <Button type="button" size="sm" variant="outline" className="h-8 rounded-xl text-xs" onClick={() => setEditingStages(false)}>
@@ -979,23 +1309,41 @@ export default function ProjectDetailsHubPage() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {projectStages.map((stage, idx) => (
-                      <button
-                        key={`${stage.label}-${idx}`}
-                        type="button"
-                        onClick={() => handleStageSelect(idx)}
-                        className={`rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-all ${
-                          selectedStageIdx === idx
-                            ? "border-[#7C5CFA] bg-[#7C5CFA] text-white shadow-xs"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50/40"
-                        }`}
-                      >
-                        <div className="truncate">{stage.label}</div>
-                        <div className={`text-[11px] font-medium ${selectedStageIdx === idx ? "text-violet-100" : "text-slate-400"}`}>
-                          Stage {idx + 1} · {stage.percentage}%
-                        </div>
-                      </button>
-                    ))}
+                    {projectStages.map((stage, idx) => {
+                      const isPaid = paidStageIndices.has(idx);
+                      return (
+                        <button
+                          key={`${stage.label}-${idx}`}
+                          type="button"
+                          disabled={isPaid}
+                          title={isPaid ? "Already paid and locked" : undefined}
+                          onClick={() => handleStageSelect(idx)}
+                          className={`rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-all ${
+                            isPaid
+                              ? "cursor-not-allowed border-emerald-200 bg-emerald-50/70 text-emerald-800 opacity-85"
+                              : selectedStageIdx === idx
+                                ? "border-[#7C5CFA] bg-[#7C5CFA] text-white shadow-xs"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate">{stage.label}</span>
+                            {isPaid && <Lock className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden />}
+                          </div>
+                          <div
+                            className={`text-[11px] font-medium ${
+                              isPaid
+                                ? "text-emerald-700"
+                                : selectedStageIdx === idx
+                                  ? "text-violet-100"
+                                  : "text-slate-400"
+                            }`}
+                          >
+                            {isPaid ? `Paid · ${stage.percentage}%` : `Stage ${idx + 1} · ${stage.percentage}%`}
+                          </div>
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
                       onClick={() => handleStageSelect("custom")}

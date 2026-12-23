@@ -80,6 +80,9 @@ export default function QuotationPrintPage() {
       secondaryDate={quotation.valid_until}
       status={quotation.status}
       isExternalWord={quotation.is_external_word}
+      isVariation={quotation.is_variation}
+      variationTitle={quotation.variation_title}
+      quotationScopeSummary={quotation.scope_summary}
       totalAmount={quotation.total_amount}
       termsConditions={quotation.terms_conditions}
       items={quotation.items}

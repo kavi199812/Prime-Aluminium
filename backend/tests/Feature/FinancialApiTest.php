@@ -409,11 +409,27 @@ class FinancialApiTest extends TestCase
             'project_id' => $project->id,
             'invoice_id' => $inv->id,
             'milestone_type' => 'custom',
-            'milestone_label' => 'Material Supply (30%)',
+            'milestone_label' => 'Mobilization (30%)',
             'amount' => '30000.00',
             'payment_date' => now()->toDateString(),
             'payment_method' => 'cash',
-        ])->assertCreated()->assertJsonPath('data.milestone_label', 'Material Supply (30%)');
+        ])->assertCreated()->assertJsonPath('data.milestone_label', 'Mobilization (30%)');
+
+        // Paid Stage #1 (Mobilization 30%) is now LOCKED: trying to change its % must fail (422)
+        $this->patchJson("/api/v1/projects/{$project->id}/milestones", [
+            'payment_milestones' => [
+                ['label' => 'Mobilization', 'percentage' => 40],
+                ['label' => 'Remaining', 'percentage' => 60],
+            ],
+        ])->assertStatus(422);
+
+        // Editing only the UNPAID remaining stages while keeping Stage #1 untouched succeeds!
+        $this->patchJson("/api/v1/projects/{$project->id}/milestones", [
+            'payment_milestones' => [
+                ['label' => 'Mobilization', 'percentage' => 30],
+                ['label' => 'Final Balance', 'percentage' => 70],
+            ],
+        ])->assertOk()->assertJsonCount(2, 'data.payment_milestones');
     }
 
     public function test_pin_login_profile_management_and_pin_throttling(): void
@@ -458,5 +474,47 @@ class FinancialApiTest extends TestCase
         $this->withHeaders(['Origin' => 'http://localhost:3000'])
             ->postJson('/api/v1/login/pin', ['pin' => '9999'])
             ->assertStatus(429);
+    }
+
+    public function test_variation_order_accumulates_project_total_without_altering_original_invoice(): void
+    {
+        [$project, $origInv] = $this->createProjectAndInvoice();
+        $this->actingAs($this->user(Role::Owner), 'web');
+
+        // Mark project completed & fully paid on original invoice (100,000.00)
+        $this->pay($origInv, '100000.00', 'final_20')->assertCreated();
+        $project->update(['status' => 'completed']);
+
+        // Customer requests extra work mid/post project: Variation Quotation for 50,000.00
+        $varQuoteId = $this->postJson('/api/v1/quotations', [
+            'project_id' => $project->id,
+            'issue_date' => '2026-04-10',
+            'is_external_word' => true,
+            'is_variation' => true,
+            'variation_title' => 'Extra Pantry Glass Partition',
+            'scope_summary' => 'Supply and install tempered glass pantry door.',
+            'total_amount' => '50000.00',
+        ])->assertCreated()
+            ->assertJsonPath('data.is_variation', true)
+            ->assertJsonPath('data.variation_title', 'Extra Pantry Glass Partition')
+            ->json('data.id');
+
+        // Convert variation to its own invoice (INV-2026-002)
+        $varInvId = $this->postJson("/api/v1/quotations/{$varQuoteId}/convert-to-invoice")
+            ->assertCreated()
+            ->assertJsonPath('data.invoice_number', 'INV-2026-002')
+            ->assertJsonPath('data.total_amount', '50000.00')
+            ->json('data.id');
+
+        // Original invoice remains untouched (100,000.00, paid); Project total_value becomes 150,000.00 and re-opens to in_progress
+        $this->assertSame('100000.00', (string) $origInv->fresh()->total_amount);
+        $this->assertSame('paid', $origInv->fresh()->status);
+        $this->assertSame('150000.00', (string) $project->fresh()->total_value);
+        $this->assertSame('in_progress', $project->fresh()->status);
+
+        // Recording payment against the variation invoice works seamlessly
+        $varInv = Invoice::findOrFail($varInvId);
+        $this->pay($varInv, '50000.00', 'custom')->assertCreated();
+        $this->assertSame('paid', $varInv->fresh()->status);
     }
 }

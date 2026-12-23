@@ -18,7 +18,10 @@ class Quotation extends Model
     public const STATUSES = ['draft', 'sent', 'approved', 'rejected'];
 
     // quote_number / sequence_no / total_amount are system-generated.
-    protected $fillable = ['project_id', 'issue_date', 'valid_until', 'is_external_word', 'terms_conditions', 'status'];
+    protected $fillable = [
+        'project_id', 'issue_date', 'valid_until', 'is_external_word',
+        'is_variation', 'variation_title', 'scope_summary', 'terms_conditions', 'status',
+    ];
 
     protected function casts(): array
     {
@@ -26,6 +29,7 @@ class Quotation extends Model
             'issue_date' => 'date',
             'valid_until' => 'date',
             'is_external_word' => 'boolean',
+            'is_variation' => 'boolean',
             'total_amount' => 'decimal:2',
             'sequence_no' => 'integer',
         ];

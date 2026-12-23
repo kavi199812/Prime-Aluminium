@@ -52,6 +52,9 @@ export interface Quotation {
   issue_date: string;
   valid_until: string | null;
   is_external_word: boolean;
+  is_variation?: boolean;
+  variation_title?: string | null;
+  scope_summary?: string | null;
   total_amount: string;
   terms_conditions: string | null;
   status: QuotationStatus;
@@ -174,6 +177,7 @@ export interface DashboardData {
     by_project: DashboardReceivableProject[];
   };
   total_revenue: string;
+  all_time_revenue?: string;
   total_expenses: string;
   expenses_breakdown?: {
     salaries: string;

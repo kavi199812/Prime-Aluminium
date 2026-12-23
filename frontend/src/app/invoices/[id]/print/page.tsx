@@ -82,6 +82,9 @@ export default function InvoicePrintPage() {
       status={invoice.status}
       voidReason={invoice.void_reason}
       isExternalWord={invoice.quotation?.is_external_word ?? false}
+      isVariation={invoice.quotation?.is_variation ?? false}
+      variationTitle={invoice.quotation?.variation_title}
+      quotationScopeSummary={invoice.quotation?.scope_summary}
       totalAmount={invoice.total_amount}
       paidAmount={invoice.paid_amount}
       outstandingAmount={invoice.outstanding}

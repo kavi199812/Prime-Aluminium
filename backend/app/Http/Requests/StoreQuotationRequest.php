@@ -34,6 +34,8 @@ class StoreQuotationRequest extends FormRequest
             'issue_date' => ['required', 'date'],
             'valid_until' => ['nullable', 'date', 'after_or_equal:issue_date'],
             'is_external_word' => ['required', 'boolean'],
+            'is_variation' => ['sometimes', 'boolean'],
+            'variation_title' => ['nullable', 'string', 'max:255'],
             'terms_conditions' => ['nullable', 'string', 'max:10000'],
             'status' => ['sometimes', Rule::in(['draft', 'sent'])],
 

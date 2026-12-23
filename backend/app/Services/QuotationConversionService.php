@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Invoice;
 use App\Models\Quotation;
+use App\Support\Money;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -15,8 +16,8 @@ class QuotationConversionService
 
     /**
      * One atomic unit: lock quotation -> approve -> create invoice (same sequence_no)
-     * -> set project value and move it to `confirmed`. Any failure rolls back everything,
-     * including the quotation approval.
+     * -> recalculate project total_value as the sum of ALL non-void invoices on the project
+     * (so Variation Orders accumulate cleanly instead of overwriting the original contract).
      */
     public function approveAndConvert(Quotation $quotation, array $data = []): Invoice
     {
@@ -39,9 +40,19 @@ class QuotationConversionService
 
             $invoice = $this->numbering->convertToInvoice($q, $data);
 
-            $project->total_value = $q->total_amount;
+            // Sum all active (non-void) invoices on this project so original + variations accumulate accurately
+            $combinedTotal = Money::norm(
+                Invoice::query()
+                    ->where('project_id', $project->id)
+                    ->where('status', '!=', 'void')
+                    ->sum('total_amount')
+            );
+
+            $project->total_value = $combinedTotal;
             if ($project->status === 'quoted') {
                 $project->status = 'confirmed';
+            } elseif ($project->status === 'completed' && $q->is_variation) {
+                $project->status = 'in_progress';
             }
             $project->save();
 

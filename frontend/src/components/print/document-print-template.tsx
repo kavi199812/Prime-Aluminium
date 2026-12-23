@@ -18,6 +18,9 @@ export interface PrintableDocumentProps {
   status: string;
   voidReason?: string | null;
   isExternalWord: boolean;
+  isVariation?: boolean;
+  variationTitle?: string | null;
+  quotationScopeSummary?: string | null;
   totalAmount: string;
   paidAmount?: string;
   outstandingAmount?: string;
@@ -63,6 +66,9 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
     status,
     voidReason,
     isExternalWord,
+    isVariation = false,
+    variationTitle,
+    quotationScopeSummary,
     totalAmount,
     paidAmount,
     outstandingAmount,
@@ -136,7 +142,7 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
 
             <div className="text-left sm:text-right">
               <span className="inline-block rounded bg-slate-900 px-3.5 py-1 text-sm font-bold tracking-[0.18em] text-white uppercase">
-                {isInvoice ? "INVOICE" : "QUOTATION"}
+                {isVariation ? (isInvoice ? "VARIATION INVOICE" : "VARIATION QUOTATION") : isInvoice ? "INVOICE" : "QUOTATION"}
               </span>
               <p className="mt-1.5 font-mono text-base font-bold text-slate-900">{documentNumber}</p>
             </div>
@@ -165,6 +171,12 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
               <div className="mt-2.5 border-t border-slate-200 pt-2 text-xs">
                 <span className="font-semibold text-slate-700">Project: </span>
                 <span className="text-slate-900">{project.title}</span>
+                {isVariation && variationTitle && (
+                  <div className="mt-1">
+                    <span className="font-semibold text-sky-900">Variation: </span>
+                    <span className="font-medium text-slate-900">{variationTitle}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -212,7 +224,9 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
                 Scope of Works Summary {isExternalWord ? "(External BOQ / Word Quotation)" : ""}
               </div>
               <div className="p-4 text-xs leading-relaxed whitespace-pre-line text-slate-800">
-                {project?.scope_summary?.trim() || "Supply, fabrication, and installation of aluminium works as per agreed specification."}
+                {quotationScopeSummary?.trim() ||
+                  project?.scope_summary?.trim() ||
+                  "Supply, fabrication, and installation of aluminium works as per agreed specification."}
               </div>
               <div className="flex items-center justify-between border-t border-slate-300 bg-slate-100 px-4 py-3">
                 <span className="text-xs font-bold tracking-wide text-slate-700 uppercase">

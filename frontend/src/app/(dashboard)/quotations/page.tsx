@@ -266,23 +266,32 @@ export default function QuotationsPage() {
                           )}
                         </td>
                         <td className="py-3 pr-4 align-top">
-                          <div className="font-medium text-slate-900">
-                            {q.project?.customer?.name ?? "—"}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {q.project ? `${q.project.project_code} · ${q.project.title}` : `Project #${q.project_id}`}
+                          <Link href={`/projects/${q.project_id}`} className="group block">
+                            <div className="font-medium text-slate-900 transition-colors group-hover:text-[#7C5CFA]">
+                              {q.project?.customer?.name ?? "—"}
+                            </div>
+                            <div className="text-xs text-slate-500 transition-colors group-hover:text-[#7C5CFA] group-hover:underline">
+                              {q.project ? `${q.project.project_code} · ${q.project.title}` : `Project #${q.project_id}`}
+                            </div>
+                          </Link>
+                        </td>
+                        <td className="py-3 pr-4 align-top whitespace-nowrap">
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline" className="text-[11px] font-normal">
+                              {q.is_external_word ? "Word Log" : "Itemized"}
+                            </Badge>
+                            {q.is_variation && (
+                              <span className="inline-flex rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-[#6D4AE8]">
+                                Variation
+                              </span>
+                            )}
                           </div>
                         </td>
-                        <td className="py-3 pr-4 align-top">
-                          <Badge variant="outline" className="text-[11px] font-normal">
-                            {q.is_external_word ? "Word Log" : "Itemized"}
-                          </Badge>
-                        </td>
-                        <td className="py-3 pr-4 align-top text-xs text-slate-600">
+                        <td className="py-3 pr-4 align-top whitespace-nowrap text-xs text-slate-600">
                           <div>Issued: {formatDate(q.issue_date)}</div>
                           <div className="text-slate-400">Valid: {formatDate(q.valid_until)}</div>
                         </td>
-                        <td className="py-3 pr-4 align-top text-right font-medium tabular-nums text-slate-900">
+                        <td className="py-3 pr-4 align-top text-right whitespace-nowrap font-medium tabular-nums text-slate-900">
                           {formatLKR(q.total_amount)}
                         </td>
                         <td className="py-3 pr-4 align-top">

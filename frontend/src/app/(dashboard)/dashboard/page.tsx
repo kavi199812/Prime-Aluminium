@@ -513,7 +513,7 @@ export default function DashboardPage() {
             <div className="grid gap-5 lg:grid-cols-12">
               <div className="lg:col-span-5 xl:col-span-4">
                 <CollectionGaugeCard
-                  collected={data.total_revenue}
+                  collected={data.all_time_revenue ?? data.total_revenue}
                   pending={data.overall_receivables.total_pending}
                   openProjectCount={data.overall_receivables.by_project.length}
                 />

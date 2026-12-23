@@ -41,8 +41,8 @@ class QuotationController extends Controller
         $project = Project::findOrFail($data['project_id']);
 
         $quotation = DB::transaction(function () use ($numbering, $project, $data) {
-            // Word mode carries the scope on the project; itemized mode carries line items.
-            if (isset($data['scope_summary'])) {
+            // Only update the main project scope_summary for non-variation Word quotations so variations never overwrite original scope.
+            if (isset($data['scope_summary']) && empty($data['is_variation']) && blank($project->scope_summary)) {
                 $project->update(['scope_summary' => $data['scope_summary']]);
             }
 
