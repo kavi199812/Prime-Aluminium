@@ -25,6 +25,7 @@ class Invoice extends Model
             'issue_date' => 'date',
             'due_date' => 'date',
             'total_amount' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
             'paid_amount' => 'decimal:2',
             'sequence_no' => 'integer',
         ];

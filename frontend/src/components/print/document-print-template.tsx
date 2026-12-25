@@ -22,6 +22,8 @@ export interface PrintableDocumentProps {
   variationTitle?: string | null;
   quotationScopeSummary?: string | null;
   totalAmount: string;
+  discountAmount?: string;
+  discountReason?: string | null;
   paidAmount?: string;
   outstandingAmount?: string;
   termsConditions?: string | null;
@@ -70,6 +72,8 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
     variationTitle,
     quotationScopeSummary,
     totalAmount,
+    discountAmount,
+    discountReason,
     paidAmount,
     outstandingAmount,
     termsConditions,
@@ -299,6 +303,17 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
                 <span className="text-slate-600">Invoice Total</span>
                 <span className="font-mono font-semibold tabular-nums">{formatLKR(totalAmount)}</span>
               </div>
+              {discountAmount && discountAmount !== "0.00" && (
+                <div className="border-b border-slate-200 px-3 py-1.5 text-amber-800">
+                  <div className="flex justify-between">
+                    <span>Less: Settlement Discount</span>
+                    <span className="font-mono font-semibold tabular-nums">− {formatLKR(discountAmount)}</span>
+                  </div>
+                  {discountReason && (
+                    <p className="mt-0.5 text-[10px] text-amber-700/90">{discountReason}</p>
+                  )}
+                </div>
+              )}
               <div className="flex justify-between border-b border-slate-200 px-3 py-1.5 text-emerald-800">
                 <span>Paid to Date</span>
                 <span className="font-mono font-semibold tabular-nums">{formatLKR(paidAmount)}</span>

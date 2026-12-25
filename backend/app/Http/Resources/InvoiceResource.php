@@ -12,6 +12,12 @@ class InvoiceResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $total = Money::norm($this->total_amount);
+        $discount = Money::norm($this->discount_amount ?? '0');
+        $net = bcsub($total, $discount, 2);
+        $paid = Money::norm($this->paid_amount);
+        $outstanding = bcsub($net, $paid, 2);
+
         return [
             'id' => $this->id,
             'project_id' => $this->project_id,
@@ -20,9 +26,12 @@ class InvoiceResource extends JsonResource
             'sequence_no' => $this->sequence_no,
             'issue_date' => $this->issue_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),
-            'total_amount' => Money::norm($this->total_amount),
-            'paid_amount' => Money::norm($this->paid_amount),
-            'outstanding' => bcsub(Money::norm($this->total_amount), Money::norm($this->paid_amount), 2),
+            'total_amount' => $total,
+            'discount_amount' => $discount,
+            'discount_reason' => $this->discount_reason,
+            'net_amount' => $net,
+            'paid_amount' => $paid,
+            'outstanding' => bccomp($outstanding, '0', 2) < 0 ? '0.00' : $outstanding,
             'status' => $this->status,
             'void_reason' => $this->void_reason,
             'project' => ProjectResource::make($this->whenLoaded('project')),

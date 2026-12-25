@@ -34,6 +34,7 @@ Route::prefix('v1')->group(function () {
         Route::post('quotations/{quotation}/convert-to-invoice', [QuotationController::class, 'convertToInvoice']);
 
         Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show']);
+        Route::post('invoices/{invoice}/discount', [InvoiceController::class, 'applyDiscount']);
 
         // No PUT/PATCH/DELETE for payments or expenses — void only.
         Route::apiResource('payments', PaymentController::class)->only(['index', 'show', 'store']);

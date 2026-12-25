@@ -270,7 +270,7 @@ export default function ProjectsPage() {
                 {/* MOBILE CARD VIEW (< md) */}
                 <div className="space-y-3 md:hidden">
                   {filtered.map((p) => {
-                    const pct = paidPercent(p.total_value, p.paid_amount);
+                    const pct = paidPercent(p.net_value ?? p.total_value, p.paid_amount);
                     const pendingCents = toCents(p.pending_receivable) ?? BigInt(0);
                     const isSettled = (toCents(p.total_value) ?? BigInt(0)) > BigInt(0) && pendingCents <= BigInt(0);
                     const negProfit = p.net_profit?.startsWith("-") ?? false;
@@ -404,7 +404,7 @@ export default function ProjectsPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filtered.map((p) => {
-                        const pct = paidPercent(p.total_value, p.paid_amount);
+                        const pct = paidPercent(p.net_value ?? p.total_value, p.paid_amount);
                         const pendingCents = toCents(p.pending_receivable) ?? BigInt(0);
                         const isSettled = (toCents(p.total_value) ?? BigInt(0)) > BigInt(0) && pendingCents <= BigInt(0);
                         const negProfit = p.net_profit?.startsWith("-") ?? false;

@@ -29,15 +29,19 @@ class ProjectResource extends JsonResource
         if ($request->user()->can('viewFinancials', $this->resource)
             && array_key_exists('total_expenses', $this->resource->getAttributes())) {
             $value = Money::norm($this->total_value);
+            $discount = Money::norm($this->total_discount ?? '0');
+            $netValue = bcsub($value, $discount, 2);
             $expenses = Money::norm($this->total_expenses);
             $paid = Money::norm($this->paid_amount);
-            $pending = bcsub($value, $paid, 2);
+            $pending = bcsub($netValue, $paid, 2);
 
             $data += [
+                'discount_amount' => $discount,
+                'net_value' => $netValue,
                 'total_expenses' => $expenses,
                 'paid_amount' => $paid,
                 'pending_receivable' => bccomp($pending, '0', 2) < 0 ? '0.00' : $pending,
-                'net_profit' => bcsub($value, $expenses, 2),
+                'net_profit' => bcsub($netValue, $expenses, 2),
             ];
         }
 

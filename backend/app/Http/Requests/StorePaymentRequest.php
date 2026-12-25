@@ -26,6 +26,8 @@ class StorePaymentRequest extends FormRequest
             'payment_date' => ['required', 'date', 'before_or_equal:today'],
             'payment_method' => ['required', Rule::in(Payment::METHODS)],
             'reference_no' => [Rule::requiredIf(fn () => $this->input('payment_method') !== 'cash'), 'nullable', 'string', 'max:255'],
+            'waive_remaining' => ['sometimes', 'boolean'],
+            'discount_reason' => [Rule::requiredIf(fn () => (bool) $this->input('waive_remaining')), 'nullable', 'string', 'min:5', 'max:1000'],
         ];
     }
 }

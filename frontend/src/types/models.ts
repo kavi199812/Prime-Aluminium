@@ -25,6 +25,8 @@ export interface Project {
   start_date: string | null;
   end_date: string | null;
   customer?: Customer;
+  discount_amount?: string;
+  net_value?: string;
   total_expenses?: string;
   paid_amount?: string;
   pending_receivable?: string;
@@ -198,6 +200,9 @@ export interface Invoice {
   issue_date: string;
   due_date: string | null;
   total_amount: string;
+  discount_amount: string;
+  discount_reason: string | null;
+  net_amount: string;
   paid_amount: string;
   outstanding: string;
   status: InvoiceStatus;

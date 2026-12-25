@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Loader2, Printer, Receipt, Search, ShieldAlert } from "lucide-react";
+import { Loader2, Percent, Printer, Receipt, Search, ShieldAlert, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { WaiveDiscountModal } from "@/components/waive-discount-modal";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatLKR } from "@/lib/formatters";
+import { toCents } from "@/lib/money";
 import type { Invoice, InvoiceStatus, PaginatedResponse } from "@/types/models";
 
 const STATUS_STYLE: Record<InvoiceStatus, { label: string; className: string }> = {
@@ -27,6 +29,8 @@ export default function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [waiveInvoice, setWaiveInvoice] = useState<Invoice | null>(null);
 
   const load = useCallback(async () => {
     if (!canView) return;
@@ -88,6 +92,18 @@ export default function InvoicesPage() {
           <Button variant="outline">Convert from Quotations</Button>
         </Link>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
+          <span>{notice}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} className="rounded p-1 hover:bg-emerald-100">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -183,7 +199,15 @@ export default function InvoicesPage() {
                           <div className="text-slate-400">Due: {formatDate(inv.due_date)}</div>
                         </td>
                         <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-medium tabular-nums text-slate-900">
-                          {formatLKR(inv.total_amount)}
+                          <div>{formatLKR(inv.total_amount)}</div>
+                          {(toCents(inv.discount_amount) ?? BigInt(0)) > BigInt(0) && (
+                            <div
+                              title={inv.discount_reason ?? undefined}
+                              className="mt-0.5 text-[11px] font-medium text-amber-600"
+                            >
+                              − {formatLKR(inv.discount_amount)} waived
+                            </div>
+                          )}
                         </td>
                         <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-emerald-700">
                           {formatLKR(inv.paid_amount)}
@@ -197,12 +221,25 @@ export default function InvoicesPage() {
                           </span>
                         </td>
                         <td className="py-3.5 align-top text-right whitespace-nowrap">
-                          <Link href={`/invoices/print?id=${inv.id}`} target="_blank" rel="noopener noreferrer">
-                            <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
-                              <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
-                              Print A4
-                            </Button>
-                          </Link>
+                          <div className="flex justify-end gap-1.5">
+                            {(inv.status === "unpaid" || inv.status === "partial") && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setWaiveInvoice(inv)}
+                                className="h-8 rounded-xl border-amber-200 bg-amber-50/70 text-xs text-amber-700 hover:bg-amber-100"
+                              >
+                                <Percent className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                Waive / Discount
+                              </Button>
+                            )}
+                            <Link href={`/invoices/print?id=${inv.id}`} target="_blank" rel="noopener noreferrer">
+                              <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
+                                <Printer className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                Print A4
+                              </Button>
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -213,6 +250,18 @@ export default function InvoicesPage() {
           </div>
         </CardContent>
       </Card>
+
+      <WaiveDiscountModal
+        invoice={waiveInvoice}
+        onClose={() => setWaiveInvoice(null)}
+        onApplied={(updated) => {
+          setWaiveInvoice(null);
+          setNotice(
+            `Settlement discount applied to ${updated.invoice_number}. New outstanding balance: ${formatLKR(updated.outstanding)}.`,
+          );
+          void load();
+        }}
+      />
     </div>
   );
 }

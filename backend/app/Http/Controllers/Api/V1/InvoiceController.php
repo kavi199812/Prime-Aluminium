@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ApplyInvoiceDiscountRequest;
 use App\Http\Resources\InvoiceResource;
 use App\Models\Invoice;
+use App\Services\NumberingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -33,5 +35,19 @@ class InvoiceController extends Controller
         $this->authorize('view', $invoice);
 
         return InvoiceResource::make($invoice->load(['payments', 'project.customer', 'quotation.items']));
+    }
+
+    public function applyDiscount(
+        ApplyInvoiceDiscountRequest $request,
+        Invoice $invoice,
+        NumberingService $numbering,
+    ): InvoiceResource {
+        $updated = $numbering->applyInvoiceDiscount(
+            $invoice,
+            (string) $request->validated('amount'),
+            (string) $request->validated('discount_reason'),
+        );
+
+        return InvoiceResource::make($updated->load(['payments', 'project.customer', 'quotation']));
     }
 }

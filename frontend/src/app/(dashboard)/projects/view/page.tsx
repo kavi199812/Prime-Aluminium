@@ -15,6 +15,7 @@ import {
   FileText,
   Loader2,
   Lock,
+  Percent,
   Plus,
   Printer,
   Receipt,
@@ -27,6 +28,7 @@ import {
 import { useAuth } from "@/components/auth-provider";
 import { MilestonesEditor } from "@/components/milestones-editor";
 import { PROJECT_STATUS_MAP, ProjectStatusSelect } from "@/components/project-status-select";
+import { WaiveDiscountModal } from "@/components/waive-discount-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,6 +40,7 @@ import { formatDate, formatLKR } from "@/lib/formatters";
 import {
   calculateStageAmount,
   DEFAULT_MILESTONES,
+  fromCents,
   sumAmounts,
   toCents,
   type MilestoneStageDef,
@@ -144,7 +147,12 @@ function ProjectDetailsHubInner() {
   const [payDate, setPayDate] = useState<string>(todayIso());
   const [payMethod, setPayMethod] = useState<PaymentMethod>("bank_transfer");
   const [payRef, setPayRef] = useState<string>("");
+  const [payWaiveRemaining, setPayWaiveRemaining] = useState(false);
+  const [payDiscountReason, setPayDiscountReason] = useState("");
   const [savingPayment, setSavingPayment] = useState(false);
+
+  // Settlement Discount / Waive-Off modal
+  const [waiveInvoice, setWaiveInvoice] = useState<Invoice | null>(null);
 
   // Configure Milestone Stages modal / inline editor
   const [editingStages, setEditingStages] = useState(false);
@@ -286,6 +294,8 @@ function ProjectDetailsHubInner() {
       setPayDate(todayIso());
       setPayMethod("bank_transfer");
       setPayRef("");
+      setPayWaiveRemaining(false);
+      setPayDiscountReason("");
       setEditingStages(false);
       setDraftStages(projectStages.map((s) => ({ ...s })));
       setPayModalOpen(true);
@@ -403,6 +413,15 @@ function ProjectDetailsHubInner() {
       return;
     }
 
+    const invoiceOutCents = selectedInvoice ? (toCents(selectedInvoice.outstanding) ?? BigInt(0)) : BigInt(0);
+    const remainingAfterPayCents = selectedInvoice ? invoiceOutCents - amtCents : BigInt(0);
+    const shouldWaiveRemaining = Boolean(selectedInvoice && payWaiveRemaining && remainingAfterPayCents > BigInt(0));
+
+    if (shouldWaiveRemaining && payDiscountReason.trim().length < 5) {
+      setError("Please enter a discount / waive-off reason (at least 5 characters).");
+      return;
+    }
+
     // Derive legacy enum value + exact custom milestone label for receipts & audit trail
     let milestoneType: MilestoneType = "custom";
     let milestoneLabel: string | null = customStageLabel.trim() || null;
@@ -428,11 +447,15 @@ function ProjectDetailsHubInner() {
         payment_date: payDate,
         payment_method: payMethod,
         reference_no: payRef.trim() || null,
+        waive_remaining: shouldWaiveRemaining,
+        discount_reason: shouldWaiveRemaining ? payDiscountReason.trim() : null,
       });
       const created = res.data.data;
       setPayModalOpen(false);
       setBanner({
-        text: `Receipt ${created.receipt_number} issued for ${formatLKR(created.amount)}.`,
+        text: shouldWaiveRemaining
+          ? `Receipt ${created.receipt_number} issued for ${formatLKR(created.amount)} and remaining ${formatLKR(fromCents(remainingAfterPayCents))} waived as settlement discount.`
+          : `Receipt ${created.receipt_number} issued for ${formatLKR(created.amount)}.`,
         receiptId: created.id,
         receiptNumber: created.receipt_number,
       });
@@ -642,18 +665,22 @@ function ProjectDetailsHubInner() {
       {/* Top Financial Summary Bento Cards (Net Profit & financial metrics hidden for estimator) */}
       {(() => {
         const totalCents = toCents(project.total_value) ?? BigInt(0);
+        const discountCents = toCents(project.discount_amount) ?? BigInt(0);
+        const netValueCents = toCents(project.net_value ?? project.total_value) ?? totalCents;
         const paidCents = toCents(project.paid_amount) ?? BigInt(0);
         const pendingCents = toCents(project.pending_receivable) ?? BigInt(0);
         const profitCents = toCents(project.net_profit) ?? BigInt(0);
 
         const paidPct =
-          totalCents > BigInt(0) && paidCents > BigInt(0)
-            ? paidCents >= totalCents
+          netValueCents > BigInt(0) && paidCents > BigInt(0)
+            ? paidCents >= netValueCents
               ? 100
-              : Number((paidCents * BigInt(100)) / totalCents)
-            : 0;
+              : Number((paidCents * BigInt(100)) / netValueCents)
+            : netValueCents === BigInt(0) && discountCents > BigInt(0)
+              ? 100
+              : 0;
         const marginPct =
-          totalCents > BigInt(0) ? (Number((profitCents * BigInt(1000)) / totalCents) / 10).toFixed(1) : "0.0";
+          netValueCents > BigInt(0) ? (Number((profitCents * BigInt(1000)) / netValueCents) / 10).toFixed(1) : "0.0";
         const isSettled = totalCents > BigInt(0) && pendingCents <= BigInt(0);
         const validExpensesCount = expenses.filter((e) => e.status === "valid").length;
         const variationCount = quotations.filter((q) => q.is_variation).length;
@@ -693,11 +720,17 @@ function ProjectDetailsHubInner() {
               <div className="mt-3">
                 <MoneyValue raw={project.total_value} />
               </div>
-              <p className="mt-2.5 text-xs text-slate-500">
-                {quotations.length} quote{quotations.length === 1 ? "" : "s"} · {invoices.length} invoice
-                {invoices.length === 1 ? "" : "s"}
-                {variationCount > 0 ? ` · ${variationCount} variation${variationCount === 1 ? "" : "s"}` : ""}
-              </p>
+              {discountCents > BigInt(0) ? (
+                <p className="mt-2.5 text-xs font-medium text-amber-700">
+                  − {formatLKR(project.discount_amount)} waived · Net {formatLKR(project.net_value)}
+                </p>
+              ) : (
+                <p className="mt-2.5 text-xs text-slate-500">
+                  {quotations.length} quote{quotations.length === 1 ? "" : "s"} · {invoices.length} invoice
+                  {invoices.length === 1 ? "" : "s"}
+                  {variationCount > 0 ? ` · ${variationCount} variation${variationCount === 1 ? "" : "s"}` : ""}
+                </p>
+              )}
             </div>
 
             {/* 2. Total Paid + Collection Progress Bar */}
@@ -895,10 +928,23 @@ function ProjectDetailsHubInner() {
                 </CardDescription>
               </div>
               {canRecordPayment ? (
-                <Button size="sm" onClick={() => openPaymentModal()}>
-                  <Plus className="mr-1.5 h-4 w-4" aria-hidden />
-                  Record Payment
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {payableInvoices.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setWaiveInvoice(payableInvoices[0]!)}
+                      className="rounded-xl border-amber-200 bg-amber-50/70 text-amber-700 hover:bg-amber-100"
+                    >
+                      <Percent className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                      Waive / Discount
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={() => openPaymentModal()}>
+                    <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+                    Record Payment
+                  </Button>
+                </div>
               ) : (
                 isFullyPaid && (
                   <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
@@ -1346,7 +1392,15 @@ function ProjectDetailsHubInner() {
                                 </td>
                                 <td className="py-3 pr-4 whitespace-nowrap text-xs text-slate-600">{formatDate(inv.issue_date)}</td>
                                 <td className="py-3 pr-4 text-right whitespace-nowrap font-mono text-xs font-medium tabular-nums">
-                                  {formatLKR(inv.total_amount)}
+                                  <div>{formatLKR(inv.total_amount)}</div>
+                                  {(toCents(inv.discount_amount) ?? BigInt(0)) > BigInt(0) && (
+                                    <div
+                                      title={inv.discount_reason ?? undefined}
+                                      className="mt-0.5 text-[11px] font-medium text-amber-600"
+                                    >
+                                      − {formatLKR(inv.discount_amount)} waived
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-3 pr-4 text-right whitespace-nowrap font-mono text-xs text-emerald-700 tabular-nums">
                                   {formatLKR(inv.paid_amount)}
@@ -1368,13 +1422,24 @@ function ProjectDetailsHubInner() {
                                       </Button>
                                     </Link>
                                     {(inv.status === "unpaid" || inv.status === "partial") && (
-                                      <Button
-                                        size="sm"
-                                        onClick={() => openPaymentModal(inv.id)}
-                                        className="h-8 rounded-xl bg-[#7C5CFA] text-xs text-white hover:bg-[#6D4AE8]"
-                                      >
-                                        Pay Invoice
-                                      </Button>
+                                      <>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => setWaiveInvoice(inv)}
+                                          className="h-8 rounded-xl border-amber-200 bg-amber-50/70 text-xs text-amber-700 hover:bg-amber-100"
+                                        >
+                                          <Percent className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                          Waive
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          onClick={() => openPaymentModal(inv.id)}
+                                          className="h-8 rounded-xl bg-[#7C5CFA] text-xs text-white hover:bg-[#6D4AE8]"
+                                        >
+                                          Pay Invoice
+                                        </Button>
+                                      </>
                                     )}
                                   </div>
                                 </td>
@@ -1607,6 +1672,61 @@ function ProjectDetailsHubInner() {
                 </div>
               </div>
 
+              {/* Optional 1-Step Settlement Discount / Waive Remaining Balance */}
+              {(() => {
+                if (!selectedInvoice) return null;
+                const amtC = toCents(payAmount);
+                const outC = toCents(selectedInvoice.outstanding) ?? BigInt(0);
+                if (amtC === null || amtC <= BigInt(0) || amtC >= outC) return null;
+                const remFormatted = formatLKR(fromCents(outC - amtC));
+                return (
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 space-y-2.5">
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={payWaiveRemaining}
+                        onChange={(e) => setPayWaiveRemaining(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                      />
+                      <span>
+                        <strong className="text-amber-900">
+                          Waive remaining {remFormatted} as settlement discount
+                        </strong>
+                        <span className="mt-0.5 block text-[11px] text-amber-800/80">
+                          Closes {selectedInvoice.invoice_number} as Paid without inflating cash collected.
+                        </span>
+                      </span>
+                    </label>
+                    {payWaiveRemaining && (
+                      <div className="space-y-1.5 pl-6">
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            "Final settlement discount agreed with customer",
+                            "Goodwill balance waive-off",
+                          ].map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => setPayDiscountReason(chip)}
+                              className="rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100"
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                        <Input
+                          value={payDiscountReason}
+                          onChange={(e) => setPayDiscountReason(e.target.value)}
+                          placeholder="Mandatory discount / waive-off reason *"
+                          className="h-8 bg-white text-xs"
+                          required
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" disabled={savingPayment} onClick={() => setPayModalOpen(false)}>
                   Cancel
@@ -1620,6 +1740,18 @@ function ProjectDetailsHubInner() {
           </div>
         </div>
       )}
+
+      <WaiveDiscountModal
+        invoice={waiveInvoice}
+        onClose={() => setWaiveInvoice(null)}
+        onApplied={(updated) => {
+          setWaiveInvoice(null);
+          setBanner({
+            text: `Settlement discount applied to ${updated.invoice_number}. New outstanding balance: ${formatLKR(updated.outstanding)}.`,
+          });
+          void load();
+        }}
+      />
 
       {/* Void Confirmation Modal */}
       {voidTarget && (

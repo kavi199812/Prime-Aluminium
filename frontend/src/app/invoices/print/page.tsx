@@ -92,6 +92,8 @@ function InvoicePrintInner() {
       variationTitle={invoice.quotation?.variation_title}
       quotationScopeSummary={invoice.quotation?.scope_summary}
       totalAmount={invoice.total_amount}
+      discountAmount={invoice.discount_amount}
+      discountReason={invoice.discount_reason}
       paidAmount={invoice.paid_amount}
       outstandingAmount={invoice.outstanding}
       termsConditions={invoice.quotation?.terms_conditions}

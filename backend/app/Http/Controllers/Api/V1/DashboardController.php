@@ -35,7 +35,8 @@ class DashboardController extends Controller
                 ->where('status', '!=', 'void')
                 ->when($from, fn ($q) => $q->whereDate('issue_date', '>=', $from))
                 ->when($to, fn ($q) => $q->whereDate('issue_date', '<=', $to))
-                ->sum('total_amount')
+                ->selectRaw('SUM(total_amount - discount_amount) AS net_sales')
+                ->value('net_sales')
         );
 
         $allTimeRevenue = Money::norm(
@@ -102,7 +103,7 @@ class DashboardController extends Controller
             ->whereNull('invoices.deleted_at')
             ->whereIn('invoices.status', ['unpaid', 'partial'])
             ->groupBy('customers.id', 'customers.name')
-            ->selectRaw('customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.paid_amount) AS pending')
+            ->selectRaw('customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.discount_amount - invoices.paid_amount) AS pending')
             ->orderByDesc('pending')
             ->get();
 
@@ -134,7 +135,7 @@ class DashboardController extends Controller
             ->whereNull('projects.deleted_at')
             ->whereIn('invoices.status', ['unpaid', 'partial'])
             ->groupBy('projects.id', 'projects.project_code', 'projects.title', 'customers.id', 'customers.name', 'lp.last_payment_date')
-            ->selectRaw('projects.id AS project_id, projects.project_code, projects.title AS project_title, customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.paid_amount) AS pending, lp.last_payment_date')
+            ->selectRaw('projects.id AS project_id, projects.project_code, projects.title AS project_title, customers.id AS customer_id, customers.name AS customer_name, COUNT(invoices.id) AS invoice_count, SUM(invoices.total_amount - invoices.discount_amount - invoices.paid_amount) AS pending, lp.last_payment_date')
             ->orderByDesc('pending')
             ->get();
 
@@ -167,20 +168,27 @@ class DashboardController extends Controller
             ->groupBy('project_id')
             ->selectRaw('project_id, SUM(amount) AS paid_amount');
 
+        $discSub = DB::table('invoices')
+            ->whereNull('deleted_at')
+            ->where('status', '!=', 'void')
+            ->groupBy('project_id')
+            ->selectRaw('project_id, SUM(discount_amount) AS total_discount');
+
         $profitRows = DB::table('projects')
             ->join('customers', 'customers.id', '=', 'projects.customer_id')
             ->leftJoinSub($expSub, 'e', 'e.project_id', '=', 'projects.id')
             ->leftJoinSub($paySub, 'p', 'p.project_id', '=', 'projects.id')
+            ->leftJoinSub($discSub, 'd', 'd.project_id', '=', 'projects.id')
             ->whereNull('projects.deleted_at')
             ->where('projects.status', '!=', 'cancelled')
-            ->selectRaw('projects.id AS project_id, projects.project_code, projects.title, projects.status, projects.total_value, customers.name AS customer_name, COALESCE(e.total_expenses, 0) AS total_expenses, COALESCE(p.paid_amount, 0) AS paid_amount')
+            ->selectRaw('projects.id AS project_id, projects.project_code, projects.title, projects.status, projects.total_value, customers.name AS customer_name, COALESCE(e.total_expenses, 0) AS total_expenses, COALESCE(p.paid_amount, 0) AS paid_amount, COALESCE(d.total_discount, 0) AS total_discount')
             ->orderByDesc('projects.id')
             ->limit(50)
             ->get();
 
         $profitability = [];
         foreach ($profitRows as $r) {
-            $budget = Money::norm($r->total_value);
+            $budget = bcsub(Money::norm($r->total_value), Money::norm($r->total_discount), 2);
             $actualExpenses = Money::norm($r->total_expenses);
             $paid = Money::norm($r->paid_amount);
             $net = bcsub($budget, $actualExpenses, 2);

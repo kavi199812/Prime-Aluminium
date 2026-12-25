@@ -86,10 +86,11 @@ class ProjectController extends Controller
         return ProjectResource::make($project->load('customer'));
     }
 
-    /** Only VALID (non-void) payments/expenses count; soft-deleted rows are excluded by the relation scopes. */
+    /** Only VALID (non-void) payments/expenses/invoice discounts count; soft-deleted rows are excluded by the relation scopes. */
     private function withFinancials(Builder $query): void
     {
         $query->withSum(['expenses as total_expenses' => fn ($q) => $q->where('status', 'valid')], 'amount')
-            ->withSum(['payments as paid_amount' => fn ($q) => $q->where('status', 'valid')], 'amount');
+            ->withSum(['payments as paid_amount' => fn ($q) => $q->where('status', 'valid')], 'amount')
+            ->withSum(['invoices as total_discount' => fn ($q) => $q->where('status', '!=', 'void')], 'discount_amount');
     }
 }

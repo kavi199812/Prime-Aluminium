@@ -42,12 +42,13 @@ class SalesController extends Controller
             ->when($from, fn ($q) => $q->whereDate('payment_date', '>=', $from))
             ->when($to, fn ($q) => $q->whereDate('payment_date', '<=', $to));
 
-        $totalInvoiced = Money::norm($invBase()->sum('total_amount'));
+        $totalInvoiced = Money::norm($invBase()->selectRaw('SUM(total_amount - discount_amount) AS net')->value('net'));
+        $totalDiscounts = Money::norm($invBase()->sum('discount_amount'));
         $totalCollected = Money::norm($payBase()->sum('amount'));
         $pendingReceivables = Money::norm(
             $invBase()
                 ->whereIn('status', ['unpaid', 'partial'])
-                ->selectRaw('SUM(total_amount - paid_amount) AS pending')
+                ->selectRaw('SUM(total_amount - discount_amount - paid_amount) AS pending')
                 ->value('pending')
         );
 
@@ -65,7 +66,8 @@ class SalesController extends Controller
                 ->whereNull('deleted_at')
                 ->where('status', '!=', 'void')
                 ->whereBetween('issue_date', [$monthStart, $monthEnd])
-                ->sum('total_amount')
+                ->selectRaw('SUM(total_amount - discount_amount) AS net')
+                ->value('net')
         );
 
         $validReceiptsCount = $payBase()->count();
@@ -103,7 +105,7 @@ class SalesController extends Controller
                     'label' => $cursor->format('d M Y'),
                     'short' => $cursor->format('d M'),
                     'invoiced' => Money::norm(
-                        DB::table('invoices')->whereNull('deleted_at')->where('status', '!=', 'void')->whereDate('issue_date', $day)->sum('total_amount')
+                        DB::table('invoices')->whereNull('deleted_at')->where('status', '!=', 'void')->whereDate('issue_date', $day)->selectRaw('SUM(total_amount - discount_amount) AS net')->value('net')
                     ),
                     'collected' => Money::norm(
                         DB::table('payments')->whereNull('deleted_at')->where('status', 'valid')->whereDate('payment_date', $day)->sum('amount')
@@ -126,7 +128,7 @@ class SalesController extends Controller
                     'label' => $m->format('M Y'),
                     'short' => $m->format('M'),
                     'invoiced' => Money::norm(
-                        DB::table('invoices')->whereNull('deleted_at')->where('status', '!=', 'void')->whereBetween('issue_date', [$start, $end])->sum('total_amount')
+                        DB::table('invoices')->whereNull('deleted_at')->where('status', '!=', 'void')->whereBetween('issue_date', [$start, $end])->selectRaw('SUM(total_amount - discount_amount) AS net')->value('net')
                     ),
                     'collected' => Money::norm(
                         DB::table('payments')->whereNull('deleted_at')->where('status', 'valid')->whereBetween('payment_date', [$start, $end])->sum('amount')
@@ -143,6 +145,7 @@ class SalesController extends Controller
             'filter' => ['from' => $from, 'to' => $to, 'granularity' => $trendGranularity],
             'summary' => [
                 'total_invoiced' => $totalInvoiced,
+                'total_discounts' => $totalDiscounts,
                 'total_collected' => $totalCollected,
                 'invoiced_this_month' => $invoicedThisMonth,
                 'collected_this_month' => $collectedThisMonth,

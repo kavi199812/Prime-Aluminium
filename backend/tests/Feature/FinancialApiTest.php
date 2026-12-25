@@ -546,4 +546,84 @@ class FinancialApiTest extends TestCase
         $this->assertArrayNotHasKey('paid_amount', $row);
         $this->assertArrayNotHasKey('pending_receivable', $row);
     }
+
+    public function test_invoice_settlement_discount_waive_off_and_one_step_payment_waive(): void
+    {
+        // Scenario 1: Rs. 100,000 invoice -> Rs. 80,000 paid -> waive remaining Rs. 20,000 via dedicated discount endpoint
+        [$project, $inv] = $this->createProjectAndInvoice();
+
+        // Estimator cannot apply discount (403 Forbidden)
+        $this->actingAs($this->user(Role::Estimator), 'web');
+        $this->postJson("/api/v1/invoices/{$inv->id}/discount", [
+            'amount' => '20000.00',
+            'discount_reason' => 'Unauthorized discount attempt',
+        ])->assertForbidden();
+
+        // Accountant pays Rs. 80,000 then waives remaining Rs. 20,000
+        $this->app['auth']->forgetGuards();
+        $accountant = $this->user(Role::Accountant);
+        $this->actingAs($accountant, 'web');
+
+        $this->pay($inv, '80000.00', 'advance_50')->assertCreated();
+
+        // Cannot waive more than outstanding balance (20,000.00)
+        $this->postJson("/api/v1/invoices/{$inv->id}/discount", [
+            'amount' => '25000.00',
+            'discount_reason' => 'Too large discount',
+        ])->assertStatus(422);
+
+        // Waive exact remaining Rs. 20,000.00
+        $this->postJson("/api/v1/invoices/{$inv->id}/discount", [
+            'amount' => '20000.00',
+            'discount_reason' => 'Final settlement discount agreed with customer',
+        ])->assertOk()
+            ->assertJsonPath('data.total_amount', '100000.00')
+            ->assertJsonPath('data.discount_amount', '20000.00')
+            ->assertJsonPath('data.net_amount', '80000.00')
+            ->assertJsonPath('data.paid_amount', '80000.00')
+            ->assertJsonPath('data.outstanding', '0.00')
+            ->assertJsonPath('data.status', 'paid');
+
+        // Project financials & dashboard reflect 0.00 pending, 80,000.00 cash, and 80,000.00 net profit (not inflated by 20k)
+        $this->getJson("/api/v1/projects/{$project->id}")
+            ->assertOk()
+            ->assertJsonPath('data.discount_amount', '20000.00')
+            ->assertJsonPath('data.net_value', '80000.00')
+            ->assertJsonPath('data.paid_amount', '80000.00')
+            ->assertJsonPath('data.pending_receivable', '0.00')
+            ->assertJsonPath('data.net_profit', '80000.00');
+
+        $this->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.overall_receivables.total_pending', '0.00')
+            ->assertJsonPath('data.total_revenue', '80000.00');
+
+        // Audit log captured the invoice discount update with user_id & reason
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $accountant->id,
+            'action' => 'updated',
+            'model_type' => Invoice::class,
+            'model_id' => $inv->id,
+        ]);
+
+        // Scenario 2: 1-step Record Payment + Waive Remaining atomically
+        [, $inv2] = $this->createProjectAndInvoice();
+        $this->postJson('/api/v1/payments', [
+            'project_id' => $inv2->project_id,
+            'invoice_id' => $inv2->id,
+            'milestone_type' => 'final_20',
+            'amount' => '95000.00',
+            'payment_date' => now()->toDateString(),
+            'payment_method' => 'bank_transfer',
+            'reference_no' => 'BOC-SETTLE-99',
+            'waive_remaining' => true,
+            'discount_reason' => 'Goodwill settlement discount on handover',
+        ])->assertCreated();
+
+        $inv2->refresh();
+        $this->assertSame('paid', $inv2->status);
+        $this->assertSame('95000.00', (string) $inv2->paid_amount);
+        $this->assertSame('5000.00', (string) $inv2->discount_amount);
+        $this->assertSame('Goodwill settlement discount on handover', $inv2->discount_reason);
+    }
 }
