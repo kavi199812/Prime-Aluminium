@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, FolderKanban, Loader2, Plus, Search, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, FolderKanban, Loader2, Plus, Search, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { PROJECT_STATUS_MAP, ProjectStatusSelect } from "@/components/project-status-select";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,16 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatLKR } from "@/lib/formatters";
+import { sumAmounts, toCents } from "@/lib/money";
 import type { PaginatedResponse, Project } from "@/types/models";
+
+function paidPercent(totalStr: string, paidStr?: string): number {
+  const total = toCents(totalStr) ?? BigInt(0);
+  const paid = toCents(paidStr) ?? BigInt(0);
+  if (total <= BigInt(0) || paid <= BigInt(0)) return 0;
+  if (paid >= total) return 100;
+  return Number((paid * BigInt(100)) / total);
+}
 
 export default function ProjectsPage() {
   const { user } = useAuth();
@@ -51,8 +60,27 @@ export default function ProjectsPage() {
     });
   }, [projects, search]);
 
+  const summary = useMemo(() => {
+    return {
+      count: filtered.length,
+      totalValue: sumAmounts(filtered.map((p) => p.total_value)),
+      totalPaid: sumAmounts(filtered.map((p) => p.paid_amount ?? "0.00")),
+      totalPending: sumAmounts(filtered.map((p) => p.pending_receivable ?? "0.00")),
+    };
+  }, [filtered]);
+
+  function handleStatusUpdated(updated: Project) {
+    setError(null);
+    setProjects((prev) =>
+      statusFilter !== "all" && updated.status !== statusFilter
+        ? prev.filter((item) => item.id !== updated.id)
+        : prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
+    setNotice(`${updated.project_code} status updated to ${PROJECT_STATUS_MAP[updated.status].label}.`);
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Projects</h1>
@@ -73,31 +101,65 @@ export default function ProjectsPage() {
       {notice && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
         >
           <span>{notice}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} className="rounded p-1 hover:bg-emerald-100">
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setNotice(null)}
+            className="rounded p-1 hover:bg-emerald-100"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
       )}
 
+      {/* Compact Filtered Summary Strip */}
+      {canViewFinancials && !loading && filtered.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Showing Projects</p>
+            <p className="mt-1 text-lg font-semibold text-slate-900">{summary.count}</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Contract Value</p>
+            <p className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900">
+              {formatLKR(summary.totalValue)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Paid</p>
+            <p className="mt-1 font-mono text-base font-semibold tabular-nums text-emerald-700">
+              {formatLKR(summary.totalPaid)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Pending Due</p>
+            <p className="mt-1 font-mono text-base font-semibold tabular-nums text-amber-600">
+              {formatLKR(summary.totalPending)}
+            </p>
+          </div>
+        </div>
+      )}
+
       <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" aria-hidden />
+        <CardContent className="p-4 sm:p-5">
+          {/* Search + Status Filter Tabs */}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative w-full lg:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search code, project title, or customer…"
-                className="pl-8"
+                className="pl-9"
               />
             </div>
 
@@ -119,7 +181,7 @@ export default function ProjectsPage() {
             </div>
           </div>
 
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-5">
             {loading ? (
               <div className="flex items-center justify-center py-14 text-slate-500">
                 <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden />
@@ -131,95 +193,278 @@ export default function ProjectsPage() {
                 <p className="mt-2 text-sm font-medium text-slate-700">No projects found</p>
               </div>
             ) : (
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <th className="py-2.5 pr-4">Code</th>
-                    <th className="py-2.5 pr-4">Project &amp; Customer</th>
-                    <th className="py-2.5 pr-4">Status</th>
-                    <th className="py-2.5 pr-4 text-right">Project Value</th>
-                    {canViewFinancials && (
-                      <>
-                        <th className="py-2.5 pr-4 text-right">Paid</th>
-                        <th className="py-2.5 pr-4 text-right">Pending</th>
-                        <th className="py-2.5 pr-4 text-right">Expenses</th>
-                        <th className="py-2.5 pr-4 text-right">Net Profit</th>
-                      </>
-                    )}
-                    <th className="py-2.5 text-right">Open</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
+              <>
+                {/* MOBILE CARD VIEW (< md) */}
+                <div className="space-y-3 md:hidden">
                   {filtered.map((p) => {
+                    const pct = paidPercent(p.total_value, p.paid_amount);
+                    const pendingCents = toCents(p.pending_receivable) ?? BigInt(0);
+                    const isSettled = (toCents(p.total_value) ?? BigInt(0)) > BigInt(0) && pendingCents <= BigInt(0);
                     const negProfit = p.net_profit?.startsWith("-") ?? false;
+
                     return (
-                      <tr key={p.id} className="hover:bg-[#FAFBFD]">
-                        <td className="py-3.5 pr-4 align-top whitespace-nowrap font-mono text-xs font-semibold text-slate-900">
-                          <Link href={`/projects/view?id=${p.id}`} className="hover:text-[#7C5CFA] hover:underline">
+                      <div
+                        key={p.id}
+                        className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition-colors hover:border-slate-300"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={`/projects/view?id=${p.id}`}
+                            className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:bg-violet-50 hover:text-[#6D4AE8]"
+                          >
                             {p.project_code}
                           </Link>
-                        </td>
-                        <td className="py-3.5 pr-4 align-top">
-                          <Link href={`/projects/view?id=${p.id}`} className="font-medium text-slate-900 hover:text-[#7C5CFA]">
-                            {p.title}
-                          </Link>
-                          <div className="text-xs text-slate-400">{p.customer?.name ?? "—"}</div>
-                        </td>
-                        <td className="py-3.5 pr-4 align-top whitespace-nowrap">
                           <ProjectStatusSelect
                             projectId={p.id}
                             projectCode={p.project_code}
                             value={p.status}
-                            onUpdated={(updated) => {
-                              setError(null);
-                              setProjects((prev) =>
-                                statusFilter !== "all" && updated.status !== statusFilter
-                                  ? prev.filter((item) => item.id !== updated.id)
-                                  : prev.map((item) => (item.id === updated.id ? updated : item)),
-                              );
-                              setNotice(
-                                `${updated.project_code} status updated to ${PROJECT_STATUS_MAP[updated.status].label}.`,
-                              );
-                            }}
+                            onUpdated={handleStatusUpdated}
                             onError={(msg) => setError(msg)}
                           />
-                        </td>
-                        <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-medium tabular-nums text-slate-900">
-                          {formatLKR(p.total_value)}
-                        </td>
-                        {canViewFinancials && (
-                          <>
-                            <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-emerald-700">
-                              {formatLKR(p.paid_amount)}
-                            </td>
-                            <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-amber-700">
-                              {formatLKR(p.pending_receivable)}
-                            </td>
-                            <td className="py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs tabular-nums text-slate-700">
-                              {formatLKR(p.total_expenses)}
-                            </td>
-                            <td
-                              className={`py-3.5 pr-4 align-top text-right whitespace-nowrap font-mono text-xs font-semibold tabular-nums ${
-                                negProfit ? "text-rose-600" : "text-emerald-700"
-                              }`}
-                            >
-                              {formatLKR(p.net_profit)}
-                            </td>
-                          </>
-                        )}
-                        <td className="py-3.5 align-top text-right whitespace-nowrap">
-                          <Link href={`/projects/view?id=${p.id}`}>
-                            <Button size="sm" variant="outline" className="h-8 rounded-xl text-xs">
-                              Hub
-                              <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />
-                            </Button>
+                        </div>
+
+                        <div className="mt-2.5">
+                          <Link
+                            href={`/projects/view?id=${p.id}`}
+                            className="text-[15px] font-semibold leading-snug text-slate-900 hover:text-[#7C5CFA]"
+                          >
+                            {p.title}
                           </Link>
-                        </td>
-                      </tr>
+                          <p className="mt-0.5 text-xs text-slate-500">{p.customer?.name ?? "—"}</p>
+                        </div>
+
+                        {canViewFinancials ? (
+                          <>
+                            <div className="mt-3">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-slate-500">Collection Progress</span>
+                                <span className={`font-semibold ${pct === 100 ? "text-emerald-700" : "text-[#6D4AE8]"}`}>
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  className={`h-full rounded-full ${pct === 100 ? "bg-emerald-500" : "bg-[#7C5CFA]"}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#F8F9FC] p-3">
+                              <div>
+                                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Contract Value</p>
+                                <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-900">
+                                  {formatLKR(p.total_value)}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Paid</p>
+                                <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700">
+                                  {formatLKR(p.paid_amount)}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Pending</p>
+                                {isSettled ? (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                                    Settled
+                                  </p>
+                                ) : (
+                                  <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-amber-600">
+                                    {formatLKR(p.pending_receivable)}
+                                  </p>
+                                )}
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Net Profit</p>
+                                <p
+                                  className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${
+                                    negProfit ? "text-rose-600" : "text-emerald-700"
+                                  }`}
+                                >
+                                  {formatLKR(p.net_profit)}
+                                </p>
+                                <p className="font-mono text-[10px] tabular-nums text-slate-400">
+                                  Cost: {formatLKR(p.total_expenses)}
+                                </p>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="mt-3 flex items-center justify-between rounded-xl bg-[#F8F9FC] px-3 py-2">
+                            <span className="text-[11px] font-medium text-slate-500">Project Value</span>
+                            <span className="font-mono text-xs font-semibold tabular-nums text-slate-900">
+                              {formatLKR(p.total_value)}
+                            </span>
+                          </div>
+                        )}
+
+                        <Link href={`/projects/view?id=${p.id}`} className="mt-3 block">
+                          <Button variant="outline" size="sm" className="h-9 w-full rounded-xl text-xs font-medium">
+                            Open Project Hub
+                            <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden />
+                          </Button>
+                        </Link>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+
+                {/* DESKTOP / TABLET SPACIOUS TABLE (>= md) */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="rounded-xl bg-[#F8F9FC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <th className="rounded-l-xl py-3 pl-3.5 pr-4">Project &amp; Client</th>
+                        <th className="w-[138px] py-3 px-3">Status</th>
+                        <th className="w-[168px] py-3 px-3 text-right">Contract Value</th>
+                        {canViewFinancials && (
+                          <>
+                            <th className="w-[190px] py-3 px-3 text-right">Paid / Pending</th>
+                            <th className="w-[190px] py-3 px-3 text-right">Net Profit / Cost</th>
+                          </>
+                        )}
+                        <th className="w-[92px] rounded-r-xl py-3 pl-3 pr-3.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filtered.map((p) => {
+                        const pct = paidPercent(p.total_value, p.paid_amount);
+                        const pendingCents = toCents(p.pending_receivable) ?? BigInt(0);
+                        const isSettled = (toCents(p.total_value) ?? BigInt(0)) > BigInt(0) && pendingCents <= BigInt(0);
+                        const negProfit = p.net_profit?.startsWith("-") ?? false;
+
+                        return (
+                          <tr key={p.id} className="group transition-colors hover:bg-[#FAF9FF]">
+                            {/* Project Title + Code + Customer */}
+                            <td className="min-w-[260px] py-4 pl-3.5 pr-4 align-middle">
+                              <Link
+                                href={`/projects/view?id=${p.id}`}
+                                className="block text-[13.5px] font-semibold leading-snug text-slate-900 transition-colors group-hover:text-[#6D4AE8]"
+                              >
+                                {p.title}
+                              </Link>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                <Link
+                                  href={`/projects/view?id=${p.id}`}
+                                  className="inline-flex rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:bg-violet-50 hover:text-[#6D4AE8]"
+                                >
+                                  {p.project_code}
+                                </Link>
+                                <span className="text-slate-300" aria-hidden>
+                                  •
+                                </span>
+                                <span className="truncate">{p.customer?.name ?? "—"}</span>
+                              </div>
+                            </td>
+
+                            {/* Interactive Status Dropdown */}
+                            <td className="py-4 px-3 align-middle whitespace-nowrap">
+                              <ProjectStatusSelect
+                                projectId={p.id}
+                                projectCode={p.project_code}
+                                value={p.status}
+                                onUpdated={handleStatusUpdated}
+                                onError={(msg) => setError(msg)}
+                              />
+                            </td>
+
+                            {/* Contract Value + Collection Progress Bar */}
+                            <td className="py-4 px-3 align-middle text-right whitespace-nowrap">
+                              <div className="font-mono text-[13px] font-semibold tabular-nums text-slate-900">
+                                {formatLKR(p.total_value)}
+                              </div>
+                              {canViewFinancials && (
+                                <div className="mt-1.5 flex items-center justify-end gap-2">
+                                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
+                                    <div
+                                      className={`h-full rounded-full transition-all ${
+                                        pct === 100 ? "bg-emerald-500" : "bg-[#7C5CFA]"
+                                      }`}
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span
+                                    className={`w-8 text-right text-[11px] font-medium tabular-nums ${
+                                      pct === 100 ? "text-emerald-700" : "text-slate-400"
+                                    }`}
+                                  >
+                                    {pct}%
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Paid / Pending Stacked Clearly */}
+                            {canViewFinancials && (
+                              <>
+                                <td className="py-4 px-3 align-middle text-right whitespace-nowrap">
+                                  <div className="flex items-center justify-end gap-2">
+                                    <span className="text-[11px] font-medium text-slate-400">Paid</span>
+                                    <span className="font-mono text-xs font-semibold tabular-nums text-emerald-700">
+                                      {formatLKR(p.paid_amount)}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex items-center justify-end gap-2">
+                                    {isSettled ? (
+                                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                                        <CheckCircle2 className="h-3 w-3" aria-hidden />
+                                        Settled
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <span className="text-[11px] font-medium text-slate-400">Due</span>
+                                        <span className="font-mono text-xs font-medium tabular-nums text-amber-600">
+                                          {formatLKR(p.pending_receivable)}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+
+                                {/* Net Profit / Expenses Stacked Clearly */}
+                                <td className="py-4 px-3 align-middle text-right whitespace-nowrap">
+                                  <div className="flex items-center justify-end gap-2">
+                                    <span className="text-[11px] font-medium text-slate-400">Profit</span>
+                                    <span
+                                      className={`font-mono text-xs font-semibold tabular-nums ${
+                                        negProfit ? "text-rose-600" : "text-emerald-700"
+                                      }`}
+                                    >
+                                      {formatLKR(p.net_profit)}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex items-center justify-end gap-2">
+                                    <span className="text-[11px] font-medium text-slate-400">Cost</span>
+                                    <span className="font-mono text-xs tabular-nums text-slate-500">
+                                      {formatLKR(p.total_expenses)}
+                                    </span>
+                                  </div>
+                                </td>
+                              </>
+                            )}
+
+                            {/* Action */}
+                            <td className="py-4 pl-3 pr-3.5 align-middle text-right whitespace-nowrap">
+                              <Link href={`/projects/view?id=${p.id}`}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 rounded-xl px-3 text-xs font-medium group-hover:border-[#7C5CFA]/40 group-hover:text-[#6D4AE8]"
+                                >
+                                  Open
+                                  <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />
+                                </Button>
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </CardContent>
