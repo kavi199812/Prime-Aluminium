@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, FolderKanban, Loader2, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Briefcase, CheckCircle2, Clock, FolderKanban, Loader2, Plus, Search, Wallet, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { PROJECT_STATUS_MAP, ProjectStatusSelect } from "@/components/project-status-select";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,42 @@ function paidPercent(totalStr: string, paidStr?: string): number {
   if (total <= BigInt(0) || paid <= BigInt(0)) return 0;
   if (paid >= total) return 100;
   return Number((paid * BigInt(100)) / total);
+}
+
+function splitLKR(raw: string | number | null | undefined): { prefix: string; amount: string } {
+  const formatted = formatLKR(raw);
+  if (formatted.startsWith("-Rs. ")) {
+    return { prefix: "-Rs.", amount: formatted.slice(5) };
+  }
+  if (formatted.startsWith("Rs. ")) {
+    return { prefix: "Rs.", amount: formatted.slice(4) };
+  }
+  return { prefix: "Rs.", amount: formatted };
+}
+
+function InlineLKR({
+  raw,
+  className = "text-slate-900",
+  prefixClassName = "text-slate-400",
+  size = "md",
+}: {
+  raw: string | number | null | undefined;
+  className?: string;
+  prefixClassName?: string;
+  size?: "sm" | "md";
+}) {
+  const { prefix, amount } = splitLKR(raw);
+  const valueClass =
+    size === "sm"
+      ? "text-[13px] font-semibold"
+      : "text-[17px] sm:text-xl font-bold tracking-tight";
+  const prefClass = size === "sm" ? "text-[10px] font-medium" : "text-xs font-semibold";
+  return (
+    <span className={`inline-flex items-baseline gap-1 whitespace-nowrap font-sans tabular-nums ${valueClass} ${className}`}>
+      <span className={`${prefClass} ${prefixClassName}`}>{prefix}</span>
+      <span>{amount}</span>
+    </span>
+  );
 }
 
 export default function ProjectsPage() {
@@ -121,30 +157,67 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      {/* Compact Filtered Summary Strip */}
+      {/* Responsive Summary KPI Cards (horizontal rows on mobile, 2x2 on tablet, 4-col on desktop) */}
       {canViewFinancials && !loading && filtered.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Showing Projects</p>
-            <p className="mt-1 text-lg font-semibold text-slate-900">{summary.count}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Contract Value</p>
-            <p className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900">
-              {formatLKR(summary.totalValue)}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {/* 1. Showing Projects */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-xs sm:flex-col sm:items-stretch sm:justify-between sm:p-4">
+            <div className="flex items-center gap-3 sm:justify-between">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-[#7C5CFA] sm:order-2">
+                <FolderKanban className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 sm:order-1">
+                Showing Projects
+              </p>
+            </div>
+            <p className="font-sans text-xl font-bold tabular-nums text-slate-900 sm:mt-2 sm:text-2xl">
+              {summary.count}
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Paid</p>
-            <p className="mt-1 font-mono text-base font-semibold tabular-nums text-emerald-700">
-              {formatLKR(summary.totalPaid)}
-            </p>
+
+          {/* 2. Contract Value */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-xs sm:flex-col sm:items-stretch sm:justify-between sm:p-4">
+            <div className="flex items-center gap-3 sm:justify-between">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 sm:order-2">
+                <Briefcase className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 sm:order-1">
+                Contract Value
+              </p>
+            </div>
+            <div className="sm:mt-2">
+              <InlineLKR raw={summary.totalValue} />
+            </div>
           </div>
-          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Pending Due</p>
-            <p className="mt-1 font-mono text-base font-semibold tabular-nums text-amber-600">
-              {formatLKR(summary.totalPending)}
-            </p>
+
+          {/* 3. Total Paid */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/70 bg-gradient-to-r from-emerald-50/50 via-white to-white px-4 py-3.5 shadow-xs sm:flex-col sm:items-stretch sm:justify-between sm:bg-gradient-to-br sm:p-4">
+            <div className="flex items-center gap-3 sm:justify-between">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100/80 text-emerald-600 sm:order-2">
+                <Wallet className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 sm:order-1">
+                Total Paid
+              </p>
+            </div>
+            <div className="sm:mt-2">
+              <InlineLKR raw={summary.totalPaid} className="text-emerald-700" prefixClassName="text-emerald-600/60" />
+            </div>
+          </div>
+
+          {/* 4. Pending Due */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200/70 bg-gradient-to-r from-amber-50/50 via-white to-white px-4 py-3.5 shadow-xs sm:flex-col sm:items-stretch sm:justify-between sm:bg-gradient-to-br sm:p-4">
+            <div className="flex items-center gap-3 sm:justify-between">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100/80 text-amber-600 sm:order-2">
+                <Clock className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 sm:order-1">
+                Pending Due
+              </p>
+            </div>
+            <div className="sm:mt-2">
+              <InlineLKR raw={summary.totalPending} className="text-amber-600" prefixClassName="text-amber-600/60" />
+            </div>
           </div>
         </div>
       )}
@@ -250,20 +323,20 @@ export default function ProjectsPage() {
                               </div>
                             </div>
 
-                            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#F8F9FC] p-3">
-                              <div>
+                            <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl bg-[#F8F9FC] p-3">
+                              <div className="min-w-0">
                                 <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Contract Value</p>
-                                <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-900">
-                                  {formatLKR(p.total_value)}
-                                </p>
+                                <div className="mt-0.5">
+                                  <InlineLKR raw={p.total_value} size="sm" />
+                                </div>
                               </div>
-                              <div>
+                              <div className="min-w-0">
                                 <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Paid</p>
-                                <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700">
-                                  {formatLKR(p.paid_amount)}
-                                </p>
+                                <div className="mt-0.5">
+                                  <InlineLKR raw={p.paid_amount} size="sm" className="text-emerald-700" prefixClassName="text-emerald-600/60" />
+                                </div>
                               </div>
-                              <div>
+                              <div className="min-w-0">
                                 <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Pending</p>
                                 {isSettled ? (
                                   <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
@@ -271,21 +344,22 @@ export default function ProjectsPage() {
                                     Settled
                                   </p>
                                 ) : (
-                                  <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-amber-600">
-                                    {formatLKR(p.pending_receivable)}
-                                  </p>
+                                  <div className="mt-0.5">
+                                    <InlineLKR raw={p.pending_receivable} size="sm" className="text-amber-600" prefixClassName="text-amber-600/60" />
+                                  </div>
                                 )}
                               </div>
-                              <div>
+                              <div className="min-w-0">
                                 <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Net Profit</p>
-                                <p
-                                  className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${
-                                    negProfit ? "text-rose-600" : "text-emerald-700"
-                                  }`}
-                                >
-                                  {formatLKR(p.net_profit)}
-                                </p>
-                                <p className="font-mono text-[10px] tabular-nums text-slate-400">
+                                <div className="mt-0.5">
+                                  <InlineLKR
+                                    raw={p.net_profit}
+                                    size="sm"
+                                    className={negProfit ? "text-rose-600" : "text-emerald-700"}
+                                    prefixClassName={negProfit ? "text-rose-500/60" : "text-emerald-600/60"}
+                                  />
+                                </div>
+                                <p className="mt-0.5 truncate font-sans text-[10px] tabular-nums text-slate-400">
                                   Cost: {formatLKR(p.total_expenses)}
                                 </p>
                               </div>
