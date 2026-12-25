@@ -7,7 +7,9 @@ import {
   ArrowLeft,
   Ban,
   Banknote,
+  Briefcase,
   CheckCircle2,
+  Clock,
   FileCheck2,
   FilePlus2,
   FileText,
@@ -17,6 +19,9 @@ import {
   Printer,
   Receipt,
   SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
@@ -76,35 +81,32 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function SummaryCard({
-  label,
-  value,
-  sub,
-  tone,
+function splitLKR(raw: string | number | null | undefined): { prefix: string; amount: string } {
+  const formatted = formatLKR(raw);
+  if (formatted.startsWith("-Rs. ")) {
+    return { prefix: "-Rs.", amount: formatted.slice(5) };
+  }
+  if (formatted.startsWith("Rs. ")) {
+    return { prefix: "Rs.", amount: formatted.slice(4) };
+  }
+  return { prefix: "Rs.", amount: formatted };
+}
+
+function MoneyValue({
+  raw,
+  className = "text-slate-900",
+  prefixClassName = "text-slate-400",
 }: {
-  label: string;
-  value: string;
-  sub?: string;
-  tone?: "good" | "bad" | "warn";
+  raw: string | number | null | undefined;
+  className?: string;
+  prefixClassName?: string;
 }) {
-  const color =
-    tone === "good"
-      ? "text-emerald-700"
-      : tone === "bad"
-        ? "text-red-600"
-        : tone === "warn"
-          ? "text-amber-700"
-          : "text-slate-900";
+  const { prefix, amount } = splitLKR(raw);
   return (
-    <Card>
-      <CardHeader className="pb-1.5">
-        <CardTitle className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className={`font-mono text-xl font-bold tabular-nums ${color}`}>{value}</p>
-        {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}
-      </CardContent>
-    </Card>
+    <p className={`flex items-baseline gap-1.5 whitespace-nowrap font-sans text-2xl font-bold tracking-tight tabular-nums ${className}`}>
+      <span className={`text-sm font-semibold ${prefixClassName}`}>{prefix}</span>
+      <span>{amount}</span>
+    </p>
   );
 }
 
@@ -567,7 +569,7 @@ function ProjectDetailsHubInner() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           {canCreateQuote && project.status !== "cancelled" && (
             <Link href={`/quotations/new?project_id=${project.id}&variation=1`}>
               <Button variant="outline" size="sm" className="rounded-xl border-violet-200 bg-violet-50/70 text-[#6D4AE8] hover:bg-violet-100">
@@ -637,27 +639,189 @@ function ProjectDetailsHubInner() {
         </div>
       )}
 
-      {/* Top Financial Summary Cards (Net Profit & financial metrics hidden for estimator) */}
-      <div className={`grid gap-4 sm:grid-cols-2 ${canViewFinancials ? "xl:grid-cols-5" : "max-w-sm"}`}>
-        <SummaryCard label="Project Value" value={formatLKR(project.total_value)} />
-        {canViewFinancials && (
-          <>
-            <SummaryCard label="Total Paid" value={formatLKR(project.paid_amount)} tone="good" />
-            <SummaryCard
-              label="Pending Receivable"
-              value={formatLKR(project.pending_receivable)}
-              tone={project.pending_receivable !== "0.00" ? "warn" : undefined}
-            />
-            <SummaryCard label="Total Expenses" value={formatLKR(project.total_expenses)} />
-            <SummaryCard
-              label="Net Profit"
-              value={formatLKR(project.net_profit)}
-              tone={isNegativeProfit ? "bad" : "good"}
-              sub="Project Value − Expenses"
-            />
-          </>
-        )}
-      </div>
+      {/* Top Financial Summary Bento Cards (Net Profit & financial metrics hidden for estimator) */}
+      {(() => {
+        const totalCents = toCents(project.total_value) ?? BigInt(0);
+        const paidCents = toCents(project.paid_amount) ?? BigInt(0);
+        const pendingCents = toCents(project.pending_receivable) ?? BigInt(0);
+        const profitCents = toCents(project.net_profit) ?? BigInt(0);
+
+        const paidPct =
+          totalCents > BigInt(0) && paidCents > BigInt(0)
+            ? paidCents >= totalCents
+              ? 100
+              : Number((paidCents * BigInt(100)) / totalCents)
+            : 0;
+        const marginPct =
+          totalCents > BigInt(0) ? (Number((profitCents * BigInt(1000)) / totalCents) / 10).toFixed(1) : "0.0";
+        const isSettled = totalCents > BigInt(0) && pendingCents <= BigInt(0);
+        const validExpensesCount = expenses.filter((e) => e.status === "valid").length;
+        const variationCount = quotations.filter((q) => q.is_variation).length;
+
+        if (!canViewFinancials) {
+          return (
+            <div className="max-w-sm">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Contract Value</span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-[#7C5CFA]">
+                    <Briefcase className="h-4 w-4" aria-hidden />
+                  </span>
+                </div>
+                <div className="mt-3">
+                  <MoneyValue raw={project.total_value} />
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  {quotations.length} quotation{quotations.length === 1 ? "" : "s"}
+                  {variationCount > 0 ? ` · ${variationCount} variation${variationCount === 1 ? "" : "s"}` : ""}
+                </p>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            {/* 1. Contract Value */}
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm lg:col-span-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Contract Value</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-[#7C5CFA]">
+                  <Briefcase className="h-4 w-4" aria-hidden />
+                </span>
+              </div>
+              <div className="mt-3">
+                <MoneyValue raw={project.total_value} />
+              </div>
+              <p className="mt-2.5 text-xs text-slate-500">
+                {quotations.length} quote{quotations.length === 1 ? "" : "s"} · {invoices.length} invoice
+                {invoices.length === 1 ? "" : "s"}
+                {variationCount > 0 ? ` · ${variationCount} variation${variationCount === 1 ? "" : "s"}` : ""}
+              </p>
+            </div>
+
+            {/* 2. Total Paid + Collection Progress Bar */}
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm lg:col-span-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Paid</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      paidPct === 100 ? "bg-emerald-50 text-emerald-700" : "bg-violet-50 text-[#6D4AE8]"
+                    }`}
+                  >
+                    {paidPct}%
+                  </span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <Wallet className="h-4 w-4" aria-hidden />
+                  </span>
+                </span>
+              </div>
+              <div className="mt-3">
+                <MoneyValue raw={project.paid_amount} className="text-emerald-700" prefixClassName="text-emerald-600/60" />
+              </div>
+              <div className="mt-3">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full transition-all ${paidPct === 100 ? "bg-emerald-500" : "bg-[#7C5CFA]"}`}
+                    style={{ width: `${paidPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Pending Receivable */}
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm sm:col-span-2 lg:col-span-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Pending Receivable
+                </span>
+                <span
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                    isSettled ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
+                  }`}
+                >
+                  {isSettled ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : <Clock className="h-4 w-4" aria-hidden />}
+                </span>
+              </div>
+              <div className="mt-3">
+                <MoneyValue
+                  raw={project.pending_receivable}
+                  className={isSettled ? "text-emerald-700" : "text-amber-600"}
+                  prefixClassName={isSettled ? "text-emerald-600/60" : "text-amber-600/60"}
+                />
+              </div>
+              <p className="mt-2.5 text-xs text-slate-500">
+                {isSettled ? (
+                  <span className="font-medium text-emerald-700">All customer payments settled</span>
+                ) : (
+                  "Remaining balance due from client"
+                )}
+              </p>
+            </div>
+
+            {/* 4. Total Expenses */}
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm lg:col-span-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Expenses</span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                    {validExpensesCount} {validExpensesCount === 1 ? "entry" : "entries"}
+                  </span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+                    <Banknote className="h-4 w-4" aria-hidden />
+                  </span>
+                </span>
+              </div>
+              <div className="mt-3">
+                <MoneyValue raw={project.total_expenses} />
+              </div>
+              <p className="mt-2.5 text-xs text-slate-500">Material, labor, transport &amp; direct site costs</p>
+            </div>
+
+            {/* 5. Net Profit (Highlighted Card with Margin %) */}
+            <div
+              className={`rounded-2xl border p-5 shadow-xs transition-shadow hover:shadow-sm lg:col-span-3 ${
+                isNegativeProfit
+                  ? "border-rose-200/80 bg-gradient-to-br from-rose-50/80 via-white to-white"
+                  : "border-emerald-200/80 bg-gradient-to-br from-emerald-50/80 via-white to-white"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">Net Profit</span>
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      isNegativeProfit ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"
+                    }`}
+                  >
+                    {marginPct}% margin
+                  </span>
+                  <span
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                      isNegativeProfit ? "bg-rose-100 text-rose-600" : "bg-emerald-100 text-emerald-600"
+                    }`}
+                  >
+                    {isNegativeProfit ? (
+                      <TrendingDown className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <TrendingUp className="h-4 w-4" aria-hidden />
+                    )}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-3">
+                <MoneyValue
+                  raw={project.net_profit}
+                  className={isNegativeProfit ? "text-rose-600" : "text-emerald-700"}
+                  prefixClassName={isNegativeProfit ? "text-rose-500/70" : "text-emerald-600/70"}
+                />
+              </div>
+              <p className="mt-2.5 text-xs text-slate-500">Contract Value minus Total Expenses</p>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Scope summary for estimators & all roles */}
       {project.scope_summary && (
