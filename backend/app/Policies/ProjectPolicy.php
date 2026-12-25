@@ -13,6 +13,7 @@ class ProjectPolicy extends BasePolicy
     public function view(User $u, Project $p): bool { return true; }
     public function create(User $u): bool { return $this->isSales($u); }
     public function update(User $u, Project $p): bool { return $this->isSales($u); }
+    public function updateStatus(User $u, Project $p): bool { return true; }
     public function updateMilestones(User $u, Project $p): bool { return true; }
 
     /** total_expenses, paid_amount, pending_receivable, net_profit — never visible to estimators. */

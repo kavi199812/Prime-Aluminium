@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreProjectRequest;
 use App\Http\Requests\UpdateProjectMilestonesRequest;
 use App\Http\Requests\UpdateProjectRequest;
+use App\Http\Requests\UpdateProjectStatusRequest;
 use App\Http\Resources\ProjectResource;
 use App\Models\Project;
 use App\Services\NumberingService;
@@ -64,6 +65,18 @@ class ProjectController extends Controller
         $project->update($request->validated());
 
         return ProjectResource::make($project->load('customer'));
+    }
+
+    public function updateStatus(UpdateProjectStatusRequest $request, Project $project): ProjectResource
+    {
+        $project->update(['status' => $request->validated('status')]);
+
+        $query = Project::query()->with('customer')->whereKey($project->id);
+        if (Gate::allows('viewFinancials', Project::class)) {
+            $this->withFinancials($query);
+        }
+
+        return ProjectResource::make($query->firstOrFail());
     }
 
     public function updateMilestones(UpdateProjectMilestonesRequest $request, Project $project): ProjectResource

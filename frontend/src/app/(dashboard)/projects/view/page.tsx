@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { MilestonesEditor } from "@/components/milestones-editor";
+import { PROJECT_STATUS_MAP, ProjectStatusSelect } from "@/components/project-status-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -545,9 +546,20 @@ function ProjectDetailsHubInner() {
             <Badge variant="outline" className="font-mono text-xs">
               {project.project_code}
             </Badge>
-            <Badge variant="secondary" className="capitalize">
-              {project.status.replace("_", " ")}
-            </Badge>
+            <ProjectStatusSelect
+              projectId={project.id}
+              projectCode={project.project_code}
+              value={project.status}
+              size="md"
+              onUpdated={(updated) => {
+                setError(null);
+                setProject(updated);
+                setBanner({
+                  text: `Project status updated to ${PROJECT_STATUS_MAP[updated.status].label}.`,
+                });
+              }}
+              onError={(msg) => setError(msg)}
+            />
           </div>
           <p className="mt-1 text-sm text-slate-600">
             Client: <strong className="text-slate-900">{project.customer?.name ?? "—"}</strong>

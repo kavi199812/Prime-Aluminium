@@ -27,6 +27,7 @@ Route::prefix('v1')->group(function () {
 
         Route::apiResource('customers', CustomerController::class);
         Route::apiResource('projects', ProjectController::class)->except('destroy');
+        Route::patch('projects/{project}/status', [ProjectController::class, 'updateStatus']);
         Route::patch('projects/{project}/milestones', [ProjectController::class, 'updateMilestones']);
 
         Route::apiResource('quotations', QuotationController::class)->except('destroy');

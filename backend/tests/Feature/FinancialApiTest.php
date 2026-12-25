@@ -517,4 +517,33 @@ class FinancialApiTest extends TestCase
         $this->pay($varInv, '50000.00', 'custom')->assertCreated();
         $this->assertSame('paid', $varInv->fresh()->status);
     }
+
+    public function test_project_status_can_be_updated_manually_while_respecting_rbac(): void
+    {
+        [$project] = $this->createProjectAndInvoice();
+
+        // Accountant can move project to in_progress and receives financial aggregates
+        $this->actingAs($this->user(Role::Accountant), 'web');
+        $this->patchJson("/api/v1/projects/{$project->id}/status", ['status' => 'in_progress'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'in_progress')
+            ->assertJsonStructure(['data' => ['net_profit', 'paid_amount', 'pending_receivable']]);
+
+        // Invalid status is rejected (422)
+        $this->patchJson("/api/v1/projects/{$project->id}/status", ['status' => 'bogus'])
+            ->assertStatus(422);
+
+        // Estimator can mark completed, and response still strips all profit/financial keys
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->user(Role::Estimator), 'web');
+        $row = $this->patchJson("/api/v1/projects/{$project->id}/status", ['status' => 'completed'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->json('data');
+
+        $this->assertArrayNotHasKey('net_profit', $row);
+        $this->assertArrayNotHasKey('total_expenses', $row);
+        $this->assertArrayNotHasKey('paid_amount', $row);
+        $this->assertArrayNotHasKey('pending_receivable', $row);
+    }
 }
