@@ -44,7 +44,11 @@ class PaymentController extends Controller
     {
         $this->authorize('view', $payment);
 
-        return PaymentResource::make($payment->load(['invoice', 'project.customer']));
+        return PaymentResource::make($payment->load([
+            'invoice.quotation',
+            'invoice.payments' => fn ($q) => $q->where('status', 'valid')->orderBy('payment_date')->orderBy('id'),
+            'project.customer',
+        ]));
     }
 
     public function void(VoidRecordRequest $request, Payment $payment, NumberingService $numbering): PaymentResource
