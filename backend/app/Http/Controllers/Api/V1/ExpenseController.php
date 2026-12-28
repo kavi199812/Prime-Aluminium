@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreExpenseRequest;
+use App\Http\Requests\UploadExpenseAttachmentRequest;
 use App\Http\Requests\VoidRecordRequest;
 use App\Http\Resources\ExpenseResource;
 use App\Models\Expense;
@@ -14,7 +15,10 @@ use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExpenseController extends Controller
 {
@@ -66,8 +70,14 @@ class ExpenseController extends Controller
 
     public function store(StoreExpenseRequest $request): JsonResponse
     {
-        $expense = new Expense($request->validated());
+        $data = array_diff_key($request->validated(), ['attachment' => true]);
+        $expense = new Expense($data);
         $expense->status = 'valid';
+
+        if ($request->hasFile('attachment')) {
+            $this->attachFile($expense, $request->file('attachment'));
+        }
+
         $expense->save();
 
         return ExpenseResource::make($expense->load('project.customer'))->response()->setStatusCode(201);
@@ -78,6 +88,55 @@ class ExpenseController extends Controller
         $this->authorize('view', $expense);
 
         return ExpenseResource::make($expense->load('project.customer'));
+    }
+
+    public function uploadAttachment(UploadExpenseAttachmentRequest $request, Expense $expense): ExpenseResource
+    {
+        $updated = DB::transaction(function () use ($request, $expense): Expense {
+            $e = Expense::query()->whereKey($expense->id)->lockForUpdate()->firstOrFail();
+            if ($e->status === 'void') {
+                throw new DomainException('Cannot attach a bill to a voided expense.');
+            }
+
+            $oldPath = $e->attachment_path;
+            $this->attachFile($e, $request->file('attachment'));
+            $e->save();
+
+            if ($oldPath && $oldPath !== $e->attachment_path) {
+                Storage::disk('local')->delete($oldPath);
+            }
+
+            return $e;
+        });
+
+        return ExpenseResource::make($updated->load('project.customer'));
+    }
+
+    public function attachment(Expense $expense): StreamedResponse
+    {
+        $this->authorize('view', $expense);
+
+        if (empty($expense->attachment_path) || ! Storage::disk('local')->exists($expense->attachment_path)) {
+            abort(404, 'No bill attachment found for this expense.');
+        }
+
+        $safeName = $expense->attachment_name ?: basename($expense->attachment_path);
+
+        return Storage::disk('local')->response($expense->attachment_path, $safeName, [
+            'Content-Type' => $expense->attachment_mime ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
+    private function attachFile(Expense $expense, UploadedFile $file): void
+    {
+        $path = $file->store('expense-bills/'.now()->format('Y/m'), 'local');
+        $cleanName = preg_replace('/[^\w.\-\s()]+/u', '_', (string) $file->getClientOriginalName()) ?: 'supplier-bill';
+
+        $expense->attachment_path = $path;
+        $expense->attachment_name = mb_substr($cleanName, 0, 200);
+        $expense->attachment_mime = $file->getMimeType() ?: $file->getClientMimeType();
     }
 
     public function void(VoidRecordRequest $request, Expense $expense): ExpenseResource

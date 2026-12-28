@@ -25,6 +25,7 @@ class StoreExpenseRequest extends FormRequest
             'bill_no' => ['nullable', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999999999999.99'],
             'expense_date' => ['required', 'date', 'before_or_equal:today'],
+            'attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
         ];
     }
 }

@@ -13,6 +13,8 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Services\NumberingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use LogicException;
 use Tests\TestCase;
 
@@ -654,5 +656,55 @@ class FinancialApiTest extends TestCase
             ->assertJsonPath('data.items.0.amount', '129500.00')
             ->assertJsonPath('data.items.1.amount', '120000.00')
             ->assertJsonPath('data.items.2.amount', '28500.00');
+    }
+
+    public function test_expense_bill_attachment_upload_private_view_and_rbac(): void
+    {
+        Storage::fake('local');
+        [$project] = $this->createProjectAndInvoice();
+
+        $accountant = $this->user(Role::Accountant);
+        $this->actingAs($accountant, 'web');
+
+        // Upload a supplier PDF bill while creating a material expense
+        $pdf = UploadedFile::fake()->create('alumex-material-bill.pdf', 180, 'application/pdf');
+        $res = $this->post('/api/v1/expenses', [
+            'project_id' => $project->id,
+            'category' => 'material',
+            'vendor_or_worker' => 'Alumex PLC',
+            'bill_no' => 'ALX-5501',
+            'amount' => '500000.00',
+            'expense_date' => now()->toDateString(),
+            'attachment' => $pdf,
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $expenseId = $res->json('data.id');
+        $res->assertJsonPath('data.has_attachment', true)
+            ->assertJsonPath('data.attachment_name', 'alumex-material-bill.pdf');
+
+        // Accountant can view/stream the private attachment
+        $this->get("/api/v1/expenses/{$expenseId}/attachment")->assertOk();
+
+        // Estimator is blocked (403 Forbidden) from viewing or uploading supplier bills
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->user(Role::Estimator), 'web');
+        $this->get("/api/v1/expenses/{$expenseId}/attachment")->assertForbidden();
+
+        // Owner can attach/replace bill with a photo on an existing valid expense
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->user(Role::Owner), 'web');
+        $photo = UploadedFile::fake()->create('bill-photo.jpg', 120, 'image/jpeg');
+        $this->post("/api/v1/expenses/{$expenseId}/attachment", [
+            'attachment' => $photo,
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.has_attachment', true)
+            ->assertJsonPath('data.attachment_name', 'bill-photo.jpg');
+
+        // Cannot attach a bill to a voided expense
+        $this->postJson("/api/v1/expenses/{$expenseId}/void", ['void_reason' => 'Cancelled supplier order'])->assertOk();
+        $this->post("/api/v1/expenses/{$expenseId}/attachment", [
+            'attachment' => UploadedFile::fake()->create('late.pdf', 50, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertStatus(422);
     }
 }

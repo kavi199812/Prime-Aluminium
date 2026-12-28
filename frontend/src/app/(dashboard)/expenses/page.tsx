@@ -6,8 +6,10 @@ import {
   Ban,
   Banknote,
   Building2,
+  ExternalLink,
   FolderKanban,
   Loader2,
+  Paperclip,
   Plus,
   Search,
   ShieldAlert,
@@ -15,13 +17,14 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { BillUploadBox, validateBillFile } from "@/components/bill-upload-box";
 import { DateRangeBar, type DateRangeValue } from "@/components/filters/date-range-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { api, getErrorMessage } from "@/lib/api";
+import { api, expenseAttachmentUrl, getErrorMessage } from "@/lib/api";
 import { formatDate, formatLKR } from "@/lib/formatters";
 import { toCents } from "@/lib/money";
 import type { Expense, ExpenseCategory, ExpenseSummary, PaginatedResponse, Project } from "@/types/models";
@@ -113,7 +116,9 @@ export default function ExpensesPage() {
   const [billNo, setBillNo] = useState("");
   const [expenseDate, setExpenseDate] = useState(todayIso());
   const [amount, setAmount] = useState("");
+  const [billFile, setBillFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingForId, setUploadingForId] = useState<number | null>(null);
 
   // Void modal
   const [voidTarget, setVoidTarget] = useState<Expense | null>(null);
@@ -160,6 +165,7 @@ export default function ExpensesPage() {
     setBillNo("");
     setExpenseDate(todayIso());
     setAmount("");
+    setBillFile(null);
     setModalOpen(true);
   };
 
@@ -183,26 +189,55 @@ export default function ExpensesPage() {
 
     setSaving(true);
     try {
-      await api.post("/expenses", {
-        project_id: expenseScope === "project" ? Number(projectId) : null,
-        category,
-        vendor_or_worker: vendorOrWorker.trim() || null,
-        description: description.trim() || null,
-        bill_no: billNo.trim() || null,
-        expense_date: expenseDate,
-        amount: amount.trim(),
-      });
+      const formData = new FormData();
+      if (expenseScope === "project") {
+        formData.append("project_id", String(Number(projectId)));
+      }
+      formData.append("category", category);
+      if (vendorOrWorker.trim()) formData.append("vendor_or_worker", vendorOrWorker.trim());
+      if (description.trim()) formData.append("description", description.trim());
+      if (billNo.trim()) formData.append("bill_no", billNo.trim());
+      formData.append("expense_date", expenseDate);
+      formData.append("amount", amount.trim());
+      if (billFile) {
+        formData.append("attachment", billFile);
+      }
+
+      await api.post("/expenses", formData);
       setModalOpen(false);
+      setBillFile(null);
       setBanner(
         category === "salary"
           ? `Salary payment recorded for ${vendorOrWorker.trim()} (${formatLKR(amount)}).`
-          : `Expense recorded (${CATEGORY_LABEL[category]} — ${formatLKR(amount)}).`,
+          : `Expense recorded (${CATEGORY_LABEL[category]} — ${formatLKR(amount)})${billFile ? " with bill attached." : "."}`,
       );
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleQuickAttach(expId: number, file: File | null) {
+    if (!file) return;
+    const validationErr = validateBillFile(file);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setUploadingForId(expId);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.append("attachment", file);
+      await api.post(`/expenses/${expId}/attachment`, formData);
+      setBanner(`Bill attached (${file.name}).`);
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setUploadingForId(null);
     }
   }
 
@@ -459,7 +494,22 @@ export default function ExpensesPage() {
                             </span>
                           )}
                         </td>
-                        <td className="py-3.5 pr-4 whitespace-nowrap font-mono text-xs text-slate-500">{exp.bill_no || "—"}</td>
+                        <td className="py-3.5 pr-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                          <div>{exp.bill_no || "—"}</div>
+                          {exp.has_attachment && (
+                            <a
+                              href={expenseAttachmentUrl(exp.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={exp.attachment_name ?? "View attached bill"}
+                              className="mt-1 inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 font-sans text-[11px] font-medium text-[#6D4AE8] hover:bg-violet-100"
+                            >
+                              <Paperclip className="h-3 w-3" aria-hidden />
+                              View Bill
+                              <ExternalLink className="h-2.5 w-2.5" aria-hidden />
+                            </a>
+                          )}
+                        </td>
                         <td
                           className={`py-3.5 pr-4 text-right whitespace-nowrap font-semibold tabular-nums ${
                             isVoid ? "line-through text-slate-400" : "text-slate-900"
@@ -483,18 +533,41 @@ export default function ExpensesPage() {
                         </td>
                         <td className="py-3.5 text-right whitespace-nowrap">
                           {!isVoid && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 rounded-xl border-rose-200 text-xs text-rose-700 hover:bg-rose-50"
-                              onClick={() => {
-                                setVoidReason("");
-                                setVoidTarget(exp);
-                              }}
-                            >
-                              <Ban className="mr-1 h-3.5 w-3.5" aria-hidden />
-                              Void
-                            </Button>
+                            <div className="flex justify-end gap-1.5">
+                              {!exp.has_attachment && (
+                                <label className="inline-flex h-8 cursor-pointer items-center rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-[#6D4AE8]">
+                                  {uploadingForId === exp.id ? (
+                                    <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />
+                                  ) : (
+                                    <Paperclip className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                  )}
+                                  Attach Bill
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                                    disabled={uploadingForId === exp.id}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0] ?? null;
+                                      e.target.value = "";
+                                      void handleQuickAttach(exp.id, f);
+                                    }}
+                                    className="sr-only"
+                                  />
+                                </label>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 rounded-xl border-rose-200 text-xs text-rose-700 hover:bg-rose-50"
+                                onClick={() => {
+                                  setVoidReason("");
+                                  setVoidTarget(exp);
+                                }}
+                              >
+                                <Ban className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                Void
+                              </Button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -672,9 +745,14 @@ export default function ExpensesPage() {
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder={category === "salary" ? "Monthly salary, OT allowance, EPF…" : "Details of expense…"}
+                  placeholder={category === "salary" ? "Monthly salary, OT allowance, EPF…" : "Optional short note (or just attach the bill below)…"}
                   className="rounded-xl"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Supplier Invoice / Bill Photo or PDF (Optional)</Label>
+                <BillUploadBox file={billFile} onChange={setBillFile} onError={(m) => setError(m)} />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

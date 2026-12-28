@@ -22,6 +22,11 @@ class Expense extends Model
         return ['amount' => 'decimal:2', 'expense_date' => 'date'];
     }
 
+    public function lockedWhenIssued(): array
+    {
+        return ['amount'];
+    }
+
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);

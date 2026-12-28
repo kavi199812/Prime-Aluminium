@@ -96,6 +96,9 @@ export interface Expense {
   vendor_or_worker: string | null;
   description: string | null;
   bill_no: string | null;
+  has_attachment?: boolean;
+  attachment_name?: string | null;
+  attachment_mime?: string | null;
   amount: string;
   expense_date: string;
   status: "valid" | "void";

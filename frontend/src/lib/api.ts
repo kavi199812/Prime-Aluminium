@@ -23,6 +23,11 @@ export const api = axios.create({
   headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
 });
 
+/** Authenticated URL to stream an expense supplier bill (PDF/Image) inline in a new tab. */
+export function expenseAttachmentUrl(expenseId: number): string {
+  return `${API_ORIGIN}/api/v1/expenses/${expenseId}/attachment`;
+}
+
 /** Must be called once before login (and any state-changing call after a session reset). */
 export async function ensureCsrf(): Promise<void> {
   await axios.get(`${API_ORIGIN}/sanctum/csrf-cookie`, { withCredentials: true });
