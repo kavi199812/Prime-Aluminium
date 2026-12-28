@@ -6,7 +6,6 @@ import {
   Ban,
   Banknote,
   Building2,
-  ExternalLink,
   FolderKanban,
   Loader2,
   Paperclip,
@@ -18,13 +17,14 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { BillUploadBox, validateBillFile } from "@/components/bill-upload-box";
+import { ExpenseBillsModal } from "@/components/expense-bills-modal";
 import { DateRangeBar, type DateRangeValue } from "@/components/filters/date-range-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { api, expenseAttachmentUrl, getErrorMessage } from "@/lib/api";
+import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatLKR } from "@/lib/formatters";
 import { toCents } from "@/lib/money";
 import type { Expense, ExpenseCategory, ExpenseSummary, PaginatedResponse, Project } from "@/types/models";
@@ -116,9 +116,10 @@ export default function ExpensesPage() {
   const [billNo, setBillNo] = useState("");
   const [expenseDate, setExpenseDate] = useState(todayIso());
   const [amount, setAmount] = useState("");
-  const [billFile, setBillFile] = useState<File | null>(null);
+  const [billFiles, setBillFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [uploadingForId, setUploadingForId] = useState<number | null>(null);
+  const [viewingBillsExpense, setViewingBillsExpense] = useState<Expense | null>(null);
 
   // Void modal
   const [voidTarget, setVoidTarget] = useState<Expense | null>(null);
@@ -165,7 +166,7 @@ export default function ExpensesPage() {
     setBillNo("");
     setExpenseDate(todayIso());
     setAmount("");
-    setBillFile(null);
+    setBillFiles([]);
     setModalOpen(true);
   };
 
@@ -199,17 +200,16 @@ export default function ExpensesPage() {
       if (billNo.trim()) formData.append("bill_no", billNo.trim());
       formData.append("expense_date", expenseDate);
       formData.append("amount", amount.trim());
-      if (billFile) {
-        formData.append("attachment", billFile);
-      }
+      billFiles.forEach((f) => formData.append("attachments[]", f));
 
       await api.post("/expenses", formData);
+      const count = billFiles.length;
       setModalOpen(false);
-      setBillFile(null);
+      setBillFiles([]);
       setBanner(
         category === "salary"
           ? `Salary payment recorded for ${vendorOrWorker.trim()} (${formatLKR(amount)}).`
-          : `Expense recorded (${CATEGORY_LABEL[category]} — ${formatLKR(amount)})${billFile ? " with bill attached." : "."}`,
+          : `Expense recorded (${CATEGORY_LABEL[category]} — ${formatLKR(amount)})${count > 0 ? ` with ${count} bill${count === 1 ? "" : "s"} attached.` : "."}`,
       );
       await load();
     } catch (err) {
@@ -219,20 +219,22 @@ export default function ExpensesPage() {
     }
   }
 
-  async function handleQuickAttach(expId: number, file: File | null) {
-    if (!file) return;
-    const validationErr = validateBillFile(file);
-    if (validationErr) {
-      setError(validationErr);
-      return;
+  async function handleQuickAttach(expId: number, picked: File[]) {
+    if (picked.length === 0) return;
+    for (const f of picked) {
+      const validationErr = validateBillFile(f);
+      if (validationErr) {
+        setError(validationErr);
+        return;
+      }
     }
     setUploadingForId(expId);
     setError(null);
     try {
       const formData = new FormData();
-      formData.append("attachment", file);
-      await api.post(`/expenses/${expId}/attachment`, formData);
-      setBanner(`Bill attached (${file.name}).`);
+      picked.forEach((f) => formData.append("attachments[]", f));
+      await api.post(`/expenses/${expId}/attachments`, formData);
+      setBanner(`${picked.length} bill${picked.length === 1 ? "" : "s"} attached.`);
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -496,18 +498,15 @@ export default function ExpensesPage() {
                         </td>
                         <td className="py-3.5 pr-4 whitespace-nowrap font-mono text-xs text-slate-500">
                           <div>{exp.bill_no || "—"}</div>
-                          {exp.has_attachment && (
-                            <a
-                              href={expenseAttachmentUrl(exp.id)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={exp.attachment_name ?? "View attached bill"}
+                          {(exp.attachments_count ?? (exp.has_attachment ? 1 : 0)) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setViewingBillsExpense(exp)}
                               className="mt-1 inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 font-sans text-[11px] font-medium text-[#6D4AE8] hover:bg-violet-100"
                             >
                               <Paperclip className="h-3 w-3" aria-hidden />
-                              View Bill
-                              <ExternalLink className="h-2.5 w-2.5" aria-hidden />
-                            </a>
+                              View {(exp.attachments_count ?? 1) > 1 ? `Bills (${exp.attachments_count})` : "Bill"}
+                            </button>
                           )}
                         </td>
                         <td
@@ -534,27 +533,26 @@ export default function ExpensesPage() {
                         <td className="py-3.5 text-right whitespace-nowrap">
                           {!isVoid && (
                             <div className="flex justify-end gap-1.5">
-                              {!exp.has_attachment && (
-                                <label className="inline-flex h-8 cursor-pointer items-center rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-[#6D4AE8]">
-                                  {uploadingForId === exp.id ? (
-                                    <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />
-                                  ) : (
-                                    <Paperclip className="mr-1 h-3.5 w-3.5" aria-hidden />
-                                  )}
-                                  Attach Bill
-                                  <input
-                                    type="file"
-                                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                                    disabled={uploadingForId === exp.id}
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0] ?? null;
-                                      e.target.value = "";
-                                      void handleQuickAttach(exp.id, f);
-                                    }}
-                                    className="sr-only"
-                                  />
-                                </label>
-                              )}
+                              <label className="inline-flex h-8 cursor-pointer items-center rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-[#6D4AE8]">
+                                {uploadingForId === exp.id ? (
+                                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />
+                                ) : (
+                                  <Paperclip className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                )}
+                                {(exp.attachments_count ?? 0) > 0 ? "+ Bill" : "Attach Bills"}
+                                <input
+                                  type="file"
+                                  multiple
+                                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                                  disabled={uploadingForId === exp.id}
+                                  onChange={(e) => {
+                                    const picked = Array.from(e.target.files ?? []);
+                                    e.target.value = "";
+                                    void handleQuickAttach(exp.id, picked);
+                                  }}
+                                  className="sr-only"
+                                />
+                              </label>
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -751,8 +749,8 @@ export default function ExpensesPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>Supplier Invoice / Bill Photo or PDF (Optional)</Label>
-                <BillUploadBox file={billFile} onChange={setBillFile} onError={(m) => setError(m)} />
+                <Label>Supplier Invoices / Bills (Photos or PDFs — Optional)</Label>
+                <BillUploadBox files={billFiles} onChange={setBillFiles} onError={(m) => setError(m)} />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -772,6 +770,15 @@ export default function ExpensesPage() {
           </div>
         </div>
       )}
+
+      <ExpenseBillsModal
+        expense={viewingBillsExpense}
+        onClose={() => setViewingBillsExpense(null)}
+        onExpenseUpdated={(updated) => {
+          setViewingBillsExpense(updated);
+          setExpenses((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        }}
+      />
 
       {/* Void Expense Modal */}
       {voidTarget && (

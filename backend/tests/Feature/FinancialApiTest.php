@@ -666,8 +666,9 @@ class FinancialApiTest extends TestCase
         $accountant = $this->user(Role::Accountant);
         $this->actingAs($accountant, 'web');
 
-        // Upload a supplier PDF bill while creating a material expense
+        // Upload multiple supplier bills (PDF + JPG photo) while creating a material expense
         $pdf = UploadedFile::fake()->create('alumex-material-bill.pdf', 180, 'application/pdf');
+        $jpg = UploadedFile::fake()->create('delivery-note-page2.jpg', 120, 'image/jpeg');
         $res = $this->post('/api/v1/expenses', [
             'project_id' => $project->id,
             'category' => 'material',
@@ -675,36 +676,45 @@ class FinancialApiTest extends TestCase
             'bill_no' => 'ALX-5501',
             'amount' => '500000.00',
             'expense_date' => now()->toDateString(),
-            'attachment' => $pdf,
+            'attachments' => [$pdf, $jpg],
         ], ['Accept' => 'application/json'])->assertCreated();
 
         $expenseId = $res->json('data.id');
+        $att1Id = $res->json('data.attachments.0.id');
+        $att2Id = $res->json('data.attachments.1.id');
+
         $res->assertJsonPath('data.has_attachment', true)
-            ->assertJsonPath('data.attachment_name', 'alumex-material-bill.pdf');
+            ->assertJsonPath('data.attachments_count', 2)
+            ->assertJsonPath('data.attachments.0.name', 'alumex-material-bill.pdf')
+            ->assertJsonPath('data.attachments.1.name', 'delivery-note-page2.jpg');
 
-        // Accountant can view/stream the private attachment
-        $this->get("/api/v1/expenses/{$expenseId}/attachment")->assertOk();
+        // Accountant can view/stream each private attachment
+        $this->get("/api/v1/expenses/{$expenseId}/attachments/{$att1Id}")->assertOk();
+        $this->get("/api/v1/expenses/{$expenseId}/attachments/{$att2Id}")->assertOk();
 
-        // Estimator is blocked (403 Forbidden) from viewing or uploading supplier bills
+        // Estimator is blocked (403 Forbidden) from viewing supplier bills
         $this->app['auth']->forgetGuards();
         $this->actingAs($this->user(Role::Estimator), 'web');
-        $this->get("/api/v1/expenses/{$expenseId}/attachment")->assertForbidden();
+        $this->get("/api/v1/expenses/{$expenseId}/attachments/{$att1Id}")->assertForbidden();
 
-        // Owner can attach/replace bill with a photo on an existing valid expense
+        // Owner can add another bill photo to the existing expense (now 3 total) and remove 1
         $this->app['auth']->forgetGuards();
         $this->actingAs($this->user(Role::Owner), 'web');
-        $photo = UploadedFile::fake()->create('bill-photo.jpg', 120, 'image/jpeg');
-        $this->post("/api/v1/expenses/{$expenseId}/attachment", [
-            'attachment' => $photo,
+        $photo3 = UploadedFile::fake()->create('glass-bill-page3.png', 90, 'image/png');
+        $this->post("/api/v1/expenses/{$expenseId}/attachments", [
+            'attachments' => [$photo3],
         ], ['Accept' => 'application/json'])
             ->assertOk()
-            ->assertJsonPath('data.has_attachment', true)
-            ->assertJsonPath('data.attachment_name', 'bill-photo.jpg');
+            ->assertJsonPath('data.attachments_count', 3);
 
-        // Cannot attach a bill to a voided expense
+        $this->deleteJson("/api/v1/expenses/{$expenseId}/attachments/{$att2Id}")
+            ->assertOk()
+            ->assertJsonPath('data.attachments_count', 2);
+
+        // Cannot attach bills to a voided expense
         $this->postJson("/api/v1/expenses/{$expenseId}/void", ['void_reason' => 'Cancelled supplier order'])->assertOk();
-        $this->post("/api/v1/expenses/{$expenseId}/attachment", [
-            'attachment' => UploadedFile::fake()->create('late.pdf', 50, 'application/pdf'),
+        $this->post("/api/v1/expenses/{$expenseId}/attachments", [
+            'attachments' => [UploadedFile::fake()->create('late.pdf', 50, 'application/pdf')],
         ], ['Accept' => 'application/json'])->assertStatus(422);
     }
 }

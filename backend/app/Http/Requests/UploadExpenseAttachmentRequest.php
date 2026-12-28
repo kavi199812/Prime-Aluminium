@@ -16,7 +16,9 @@ class UploadExpenseAttachmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'attachment' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+            'attachment' => ['required_without:attachments', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+            'attachments' => ['required_without:attachment', 'array', 'min:1', 'max:10'],
+            'attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
         ];
     }
 }

@@ -10,7 +10,6 @@ import {
   Briefcase,
   CheckCircle2,
   Clock,
-  ExternalLink,
   FileCheck2,
   FilePlus2,
   FileText,
@@ -29,6 +28,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { BillUploadBox, validateBillFile } from "@/components/bill-upload-box";
+import { ExpenseBillsModal } from "@/components/expense-bills-modal";
 import { MilestonesEditor } from "@/components/milestones-editor";
 import { PROJECT_STATUS_MAP, ProjectStatusSelect } from "@/components/project-status-select";
 import { WaiveDiscountModal } from "@/components/waive-discount-modal";
@@ -38,7 +38,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { api, expenseAttachmentUrl, getErrorMessage } from "@/lib/api";
+import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatLKR } from "@/lib/formatters";
 import {
   calculateStageAmount,
@@ -169,9 +169,10 @@ function ProjectDetailsHubInner() {
   const [expBillNo, setExpBillNo] = useState("");
   const [expDate, setExpDate] = useState(todayIso());
   const [expAmount, setExpAmount] = useState("");
-  const [expFile, setExpFile] = useState<File | null>(null);
+  const [expFiles, setExpFiles] = useState<File[]>([]);
   const [savingExpense, setSavingExpense] = useState(false);
   const [uploadingExpId, setUploadingExpId] = useState<number | null>(null);
+  const [viewingBillsExpense, setViewingBillsExpense] = useState<Expense | null>(null);
 
   // Void modal (shared for payment or expense)
   const [voidTarget, setVoidTarget] = useState<{ kind: "payment" | "expense"; id: number; label: string } | null>(null);
@@ -493,20 +494,20 @@ function ProjectDetailsHubInner() {
       if (expBillNo.trim()) formData.append("bill_no", expBillNo.trim());
       formData.append("expense_date", expDate);
       formData.append("amount", expAmount.trim());
-      if (expFile) {
-        formData.append("attachment", expFile);
-      }
+      expFiles.forEach((f) => formData.append("attachments[]", f));
 
       await api.post("/expenses", formData);
+      const count = expFiles.length;
       setExpVendor("");
       setExpDesc("");
       setExpBillNo("");
       setExpAmount("");
-      setExpFile(null);
+      setExpFiles([]);
       setBanner({
-        text: expFile
-          ? "Project expense & supplier bill saved; project profitability updated."
-          : "Project expense logged and project profitability updated.",
+        text:
+          count > 0
+            ? `Project expense & ${count} supplier bill${count === 1 ? "" : "s"} saved; project profitability updated.`
+            : "Project expense logged and project profitability updated.",
       });
       await load();
     } catch (err) {
@@ -516,20 +517,22 @@ function ProjectDetailsHubInner() {
     }
   }
 
-  async function handleAttachExpenseBill(expId: number, file: File | null) {
-    if (!file) return;
-    const validationErr = validateBillFile(file);
-    if (validationErr) {
-      setError(validationErr);
-      return;
+  async function handleAttachExpenseBill(expId: number, picked: File[]) {
+    if (picked.length === 0) return;
+    for (const f of picked) {
+      const validationErr = validateBillFile(f);
+      if (validationErr) {
+        setError(validationErr);
+        return;
+      }
     }
     setUploadingExpId(expId);
     setError(null);
     try {
       const formData = new FormData();
-      formData.append("attachment", file);
-      await api.post(`/expenses/${expId}/attachment`, formData);
-      setBanner({ text: `Supplier bill attached (${file.name}).` });
+      picked.forEach((f) => formData.append("attachments[]", f));
+      await api.post(`/expenses/${expId}/attachments`, formData);
+      setBanner({ text: `${picked.length} supplier bill${picked.length === 1 ? "" : "s"} attached.` });
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -1172,8 +1175,8 @@ function ProjectDetailsHubInner() {
                     </div>
 
                     <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
-                      <Label>Supplier Bill / Invoice (Photo or PDF)</Label>
-                      <BillUploadBox file={expFile} onChange={setExpFile} onError={(m) => setError(m)} compact />
+                      <Label>Supplier Bills / Invoices (Photos or PDFs)</Label>
+                      <BillUploadBox files={expFiles} onChange={setExpFiles} onError={(m) => setError(m)} compact />
                     </div>
 
                     <div className="flex items-end">
@@ -1226,18 +1229,15 @@ function ProjectDetailsHubInner() {
                                 <td className="py-3 pr-4 align-top text-xs text-slate-600">{exp.description || "—"}</td>
                                 <td className="py-3 pr-4 align-top font-mono text-xs">
                                   <div>{exp.bill_no || "—"}</div>
-                                  {exp.has_attachment && (
-                                    <a
-                                      href={expenseAttachmentUrl(exp.id)}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title={exp.attachment_name ?? "View supplier bill"}
+                                  {(exp.attachments_count ?? (exp.has_attachment ? 1 : 0)) > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setViewingBillsExpense(exp)}
                                       className="mt-1 inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 font-sans text-[11px] font-medium text-[#6D4AE8] hover:bg-violet-100"
                                     >
                                       <Paperclip className="h-3 w-3" aria-hidden />
-                                      View Bill
-                                      <ExternalLink className="h-2.5 w-2.5" aria-hidden />
-                                    </a>
+                                      View {(exp.attachments_count ?? 1) > 1 ? `Bills (${exp.attachments_count})` : "Bill"}
+                                    </button>
                                   )}
                                 </td>
                                 <td
@@ -1264,27 +1264,26 @@ function ProjectDetailsHubInner() {
                                 <td className="py-3 align-top text-right">
                                   {!isVoid && (
                                     <div className="flex flex-wrap justify-end gap-1.5">
-                                      {!exp.has_attachment && (
-                                        <label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-[#6D4AE8]">
-                                          {uploadingExpId === exp.id ? (
-                                            <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />
-                                          ) : (
-                                            <Paperclip className="mr-1 h-3.5 w-3.5" aria-hidden />
-                                          )}
-                                          Attach Bill
-                                          <input
-                                            type="file"
-                                            accept="image/jpeg,image/png,image/webp,application/pdf"
-                                            disabled={uploadingExpId === exp.id}
-                                            onChange={(e) => {
-                                              const f = e.target.files?.[0] ?? null;
-                                              e.target.value = "";
-                                              void handleAttachExpenseBill(exp.id, f);
-                                            }}
-                                            className="sr-only"
-                                          />
-                                        </label>
-                                      )}
+                                      <label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-[#6D4AE8]">
+                                        {uploadingExpId === exp.id ? (
+                                          <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />
+                                        ) : (
+                                          <Paperclip className="mr-1 h-3.5 w-3.5" aria-hidden />
+                                        )}
+                                        {(exp.attachments_count ?? 0) > 0 ? "+ Bill" : "Attach Bills"}
+                                        <input
+                                          type="file"
+                                          multiple
+                                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                                          disabled={uploadingExpId === exp.id}
+                                          onChange={(e) => {
+                                            const picked = Array.from(e.target.files ?? []);
+                                            e.target.value = "";
+                                            void handleAttachExpenseBill(exp.id, picked);
+                                          }}
+                                          className="sr-only"
+                                        />
+                                      </label>
                                       <Button
                                         size="sm"
                                         variant="outline"
@@ -1829,6 +1828,15 @@ function ProjectDetailsHubInner() {
             text: `Settlement discount applied to ${updated.invoice_number}. New outstanding balance: ${formatLKR(updated.outstanding)}.`,
           });
           void load();
+        }}
+      />
+
+      <ExpenseBillsModal
+        expense={viewingBillsExpense}
+        onClose={() => setViewingBillsExpense(null)}
+        onExpenseUpdated={(updated) => {
+          setViewingBillsExpense(updated);
+          setExpenses((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
         }}
       />
 

@@ -89,6 +89,14 @@ export interface Payment {
 
 export type ExpenseCategory = "material" | "labor" | "transport" | "salary" | "utilities" | "rent" | "other";
 
+export interface ExpenseAttachment {
+  id: number;
+  name: string;
+  mime_type: string | null;
+  size_bytes: number;
+  created_at?: string | null;
+}
+
 export interface Expense {
   id: number;
   project_id: number | null;
@@ -97,6 +105,8 @@ export interface Expense {
   description: string | null;
   bill_no: string | null;
   has_attachment?: boolean;
+  attachments_count?: number;
+  attachments?: ExpenseAttachment[];
   attachment_name?: string | null;
   attachment_mime?: string | null;
   amount: string;

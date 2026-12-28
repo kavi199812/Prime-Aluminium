@@ -9,7 +9,9 @@ use App\Http\Requests\StoreExpenseRequest;
 use App\Http\Requests\UploadExpenseAttachmentRequest;
 use App\Http\Requests\VoidRecordRequest;
 use App\Http\Resources\ExpenseResource;
+use App\Models\AuditLog;
 use App\Models\Expense;
+use App\Models\ExpenseAttachment;
 use App\Support\Money;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +24,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExpenseController extends Controller
 {
+    private const MAX_ATTACHMENTS_PER_EXPENSE = 10;
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $this->authorize('viewAny', Expense::class);
@@ -30,7 +34,7 @@ class ExpenseController extends Controller
         $to = $request->query('to');
 
         $query = Expense::query()
-            ->with('project.customer')
+            ->with(['project.customer', 'attachments'])
             ->when($request->query('project_id'), fn ($q, $p) => $q->where('project_id', $p))
             ->when($request->query('scope') === 'general', fn ($q) => $q->whereNull('project_id'))
             ->when($request->query('scope') === 'project', fn ($q) => $q->whereNotNull('project_id'))
@@ -70,73 +74,132 @@ class ExpenseController extends Controller
 
     public function store(StoreExpenseRequest $request): JsonResponse
     {
-        $data = array_diff_key($request->validated(), ['attachment' => true]);
-        $expense = new Expense($data);
-        $expense->status = 'valid';
+        $files = $this->collectUploadedFiles($request);
 
-        if ($request->hasFile('attachment')) {
-            $this->attachFile($expense, $request->file('attachment'));
-        }
+        $expense = DB::transaction(function () use ($request, $files): Expense {
+            $data = array_diff_key($request->validated(), ['attachment' => true, 'attachments' => true]);
+            $expense = new Expense($data);
+            $expense->status = 'valid';
+            $expense->save();
 
-        $expense->save();
+            foreach ($files as $file) {
+                $this->storeAttachmentRow($expense, $file);
+            }
 
-        return ExpenseResource::make($expense->load('project.customer'))->response()->setStatusCode(201);
+            return $expense;
+        });
+
+        return ExpenseResource::make($expense->load(['project.customer', 'attachments']))->response()->setStatusCode(201);
     }
 
     public function show(Expense $expense): ExpenseResource
     {
         $this->authorize('view', $expense);
 
-        return ExpenseResource::make($expense->load('project.customer'));
+        return ExpenseResource::make($expense->load(['project.customer', 'attachments']));
     }
 
     public function uploadAttachment(UploadExpenseAttachmentRequest $request, Expense $expense): ExpenseResource
     {
-        $updated = DB::transaction(function () use ($request, $expense): Expense {
+        $files = $this->collectUploadedFiles($request);
+
+        $updated = DB::transaction(function () use ($request, $expense, $files): Expense {
             $e = Expense::query()->whereKey($expense->id)->lockForUpdate()->firstOrFail();
             if ($e->status === 'void') {
-                throw new DomainException('Cannot attach a bill to a voided expense.');
+                throw new DomainException('Cannot attach bills to a voided expense.');
             }
 
-            $oldPath = $e->attachment_path;
-            $this->attachFile($e, $request->file('attachment'));
-            $e->save();
-
-            if ($oldPath && $oldPath !== $e->attachment_path) {
-                Storage::disk('local')->delete($oldPath);
+            $existingCount = $e->attachments()->count();
+            if ($existingCount + count($files) > self::MAX_ATTACHMENTS_PER_EXPENSE) {
+                throw new DomainException('An expense can have at most '.self::MAX_ATTACHMENTS_PER_EXPENSE.' bill attachments.');
             }
+
+            $addedNames = [];
+            foreach ($files as $file) {
+                $att = $this->storeAttachmentRow($e, $file);
+                $addedNames[] = $att->original_name;
+            }
+
+            AuditLog::create([
+                'user_id' => $request->user()?->id,
+                'action' => 'updated',
+                'model_type' => Expense::class,
+                'model_id' => $e->id,
+                'old_values' => ['attachments_count' => $existingCount],
+                'new_values' => ['attachments_added' => $addedNames, 'attachments_count' => $existingCount + count($addedNames)],
+                'ip_address' => $request->ip(),
+            ]);
 
             return $e;
         });
 
-        return ExpenseResource::make($updated->load('project.customer'));
+        return ExpenseResource::make($updated->load(['project.customer', 'attachments']));
     }
 
+    /** Legacy single-attachment URL — serves the first attachment cleanly. */
     public function attachment(Expense $expense): StreamedResponse
     {
         $this->authorize('view', $expense);
 
-        if (empty($expense->attachment_path) || ! Storage::disk('local')->exists($expense->attachment_path)) {
-            abort(404, 'No bill attachment found for this expense.');
+        $first = $expense->attachments()->first();
+        if ($first) {
+            return $this->streamAttachment($first->path, $first->original_name, $first->mime_type);
         }
 
-        $safeName = $expense->attachment_name ?: basename($expense->attachment_path);
+        if (! empty($expense->attachment_path)) {
+            return $this->streamAttachment($expense->attachment_path, $expense->attachment_name, $expense->attachment_mime);
+        }
 
-        return Storage::disk('local')->response($expense->attachment_path, $safeName, [
-            'Content-Type' => $expense->attachment_mime ?: 'application/octet-stream',
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, max-age=3600',
-        ]);
+        abort(404, 'No bill attachment found for this expense.');
     }
 
-    private function attachFile(Expense $expense, UploadedFile $file): void
+    public function showAttachment(Expense $expense, ExpenseAttachment $attachment): StreamedResponse
     {
-        $path = $file->store('expense-bills/'.now()->format('Y/m'), 'local');
-        $cleanName = preg_replace('/[^\w.\-\s()]+/u', '_', (string) $file->getClientOriginalName()) ?: 'supplier-bill';
+        $this->authorize('view', $expense);
 
-        $expense->attachment_path = $path;
-        $expense->attachment_name = mb_substr($cleanName, 0, 200);
-        $expense->attachment_mime = $file->getMimeType() ?: $file->getClientMimeType();
+        if ((int) $attachment->expense_id !== (int) $expense->id) {
+            abort(404, 'Attachment does not belong to this expense.');
+        }
+
+        return $this->streamAttachment($attachment->path, $attachment->original_name, $attachment->mime_type);
+    }
+
+    public function destroyAttachment(Request $request, Expense $expense, ExpenseAttachment $attachment): ExpenseResource
+    {
+        $this->authorize('uploadAttachment', $expense);
+
+        if ((int) $attachment->expense_id !== (int) $expense->id) {
+            abort(404, 'Attachment does not belong to this expense.');
+        }
+
+        $updated = DB::transaction(function () use ($request, $expense, $attachment): Expense {
+            $e = Expense::query()->whereKey($expense->id)->lockForUpdate()->firstOrFail();
+            if ($e->status === 'void') {
+                throw new DomainException('Cannot modify attachments on a voided expense.');
+            }
+
+            $path = $attachment->path;
+            $name = $attachment->original_name;
+            $attachment->delete();
+
+            if ($path) {
+                Storage::disk('local')->delete($path);
+            }
+
+            AuditLog::create([
+                'user_id' => $request->user()?->id,
+                'action' => 'updated',
+                'model_type' => Expense::class,
+                'model_id' => $e->id,
+                'old_values' => ['attachment_removed' => $name],
+                'new_values' => ['attachments_count' => $e->attachments()->count()],
+                'ip_address' => $request->ip(),
+            ]);
+
+            return $e;
+        });
+
+        return ExpenseResource::make($updated->load(['project.customer', 'attachments']));
     }
 
     public function void(VoidRecordRequest $request, Expense $expense): ExpenseResource
@@ -153,6 +216,53 @@ class ExpenseController extends Controller
             return $e;
         });
 
-        return ExpenseResource::make($voided->load('project.customer'));
+        return ExpenseResource::make($voided->load(['project.customer', 'attachments']));
+    }
+
+    /** @return array<int, UploadedFile> */
+    private function collectUploadedFiles(Request $request): array
+    {
+        $files = [];
+        if ($request->hasFile('attachments')) {
+            foreach ((array) $request->file('attachments') as $f) {
+                if ($f instanceof UploadedFile) {
+                    $files[] = $f;
+                }
+            }
+        }
+        if ($request->hasFile('attachment')) {
+            $single = $request->file('attachment');
+            if ($single instanceof UploadedFile) {
+                $files[] = $single;
+            }
+        }
+
+        return $files;
+    }
+
+    private function storeAttachmentRow(Expense $expense, UploadedFile $file): ExpenseAttachment
+    {
+        $path = $file->store('expense-bills/'.now()->format('Y/m'), 'local');
+        $cleanName = preg_replace('/[^\w.\-\s()]+/u', '_', (string) $file->getClientOriginalName()) ?: 'supplier-bill';
+
+        return $expense->attachments()->create([
+            'path' => $path,
+            'original_name' => mb_substr($cleanName, 0, 200),
+            'mime_type' => $file->getMimeType() ?: $file->getClientMimeType(),
+            'size_bytes' => (int) ($file->getSize() ?: 0),
+        ]);
+    }
+
+    private function streamAttachment(string $path, ?string $name, ?string $mime): StreamedResponse
+    {
+        if (! Storage::disk('local')->exists($path)) {
+            abort(404, 'Bill file could not be found on storage.');
+        }
+
+        return Storage::disk('local')->response($path, $name ?: basename($path), [
+            'Content-Type' => $mime ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
     }
 }

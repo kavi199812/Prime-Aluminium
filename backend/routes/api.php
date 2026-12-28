@@ -43,6 +43,9 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('expenses', ExpenseController::class)->only(['index', 'show', 'store']);
         Route::get('expenses/{expense}/attachment', [ExpenseController::class, 'attachment']);
         Route::post('expenses/{expense}/attachment', [ExpenseController::class, 'uploadAttachment']);
+        Route::post('expenses/{expense}/attachments', [ExpenseController::class, 'uploadAttachment']);
+        Route::get('expenses/{expense}/attachments/{attachment}', [ExpenseController::class, 'showAttachment']);
+        Route::delete('expenses/{expense}/attachments/{attachment}', [ExpenseController::class, 'destroyAttachment']);
         Route::post('expenses/{expense}/void', [ExpenseController::class, 'void']);
 
         Route::get('dashboard', DashboardController::class);
