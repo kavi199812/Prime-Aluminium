@@ -92,8 +92,20 @@ class NumberingService
 
             $total = '0.00';
             foreach (array_values($items) as $i => $item) {
-                $amount = bcmul((string) $item['qty'], (string) $item['rate'], 2);
-                $quotation->items()->create([...$item, 'item_no' => $item['item_no'] ?? $i + 1, 'amount' => $amount]);
+                $qty = isset($item['qty']) && is_numeric($item['qty']) ? bcadd((string) $item['qty'], '0', 2) : '0.00';
+                $rate = isset($item['rate']) && is_numeric($item['rate']) ? bcadd((string) $item['rate'], '0', 2) : '0.00';
+                if (bccomp($qty, '0', 2) > 0 && bccomp($rate, '0', 2) > 0) {
+                    $amount = bcmul($qty, $rate, 2);
+                } else {
+                    $amount = bcadd((string) ($item['amount'] ?? '0'), '0', 2);
+                }
+                $quotation->items()->create([
+                    ...$item,
+                    'item_no' => $item['item_no'] ?? $i + 1,
+                    'qty' => $qty,
+                    'rate' => $rate,
+                    'amount' => $amount,
+                ]);
                 $total = bcadd($total, $amount, 2);
             }
             $quotation->total_amount = $items === [] && isset($data['total_amount'])

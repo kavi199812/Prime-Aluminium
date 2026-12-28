@@ -41,14 +41,14 @@ interface LineItemDraft {
   dwg_no: string;
   area: string;
   description: string;
+  pricing_mode: "rate" | "fixed";
   unit: string;
   qty: string;
   rate: string;
+  fixed_amount: string;
 }
 
-const DEFAULT_TERMS =
-  "1. Prices are quoted in Sri Lankan Rupees (LKR) and exclude VAT unless specified.\n" +
-  "2. Final billing is subject to actual site measurements taken prior to fabrication.";
+const DEFAULT_TERMS = "";
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -66,9 +66,11 @@ function makeRow(): LineItemDraft {
     dwg_no: "",
     area: "",
     description: "",
-    unit: "sqft",
+    pricing_mode: "rate",
+    unit: "Sq.ft",
     qty: "1",
     rate: "",
+    fixed_amount: "",
   };
 }
 
@@ -80,7 +82,7 @@ function NewQuotationInner() {
   const preselectedProjectId = searchParams.get("project_id") ?? "";
   const preselectedVariation = searchParams.get("variation") === "1";
 
-  const [mode, setMode] = useState<BuilderMode>("quick_word");
+  const [mode, setMode] = useState<BuilderMode>("detailed");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingRefs, setLoadingRefs] = useState(true);
@@ -140,7 +142,14 @@ function NewQuotationInner() {
   }, [loadRefs]);
 
   const rowAmounts = useMemo(
-    () => items.map((row) => multiplyAmount(row.qty, row.rate)),
+    () =>
+      items.map((row) =>
+        row.pricing_mode === "fixed"
+          ? toCents(row.fixed_amount) !== null
+            ? row.fixed_amount
+            : "0.00"
+          : multiplyAmount(row.qty, row.rate),
+      ),
     [items],
   );
   const detailedTotal = useMemo(() => sumAmounts(rowAmounts), [rowAmounts]);
@@ -148,7 +157,20 @@ function NewQuotationInner() {
   const stageAmounts = useMemo(() => computeStageAmounts(previewTotal, stages), [previewTotal, stages]);
 
   function updateRow(id: string, field: keyof Omit<LineItemDraft, "id">, value: string) {
-    setItems((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+    setItems((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        if (field === "pricing_mode") {
+          const nextMode = value as "rate" | "fixed";
+          return {
+            ...r,
+            pricing_mode: nextMode,
+            unit: nextMode === "fixed" ? (r.unit === "Sq.ft" || r.unit === "sqft" ? "UNIT" : r.unit) : "Sq.ft",
+          };
+        }
+        return { ...r, [field]: value };
+      }),
+    );
   }
 
   function removeRow(id: string) {
@@ -223,15 +245,23 @@ function NewQuotationInner() {
           setError(`Row #${i + 1}: Description is required.`);
           return;
         }
-        const q = toCents(r.qty);
-        const rate = toCents(r.rate);
-        if (q === null || q <= BigInt(0)) {
-          setError(`Row #${i + 1}: Qty must be greater than 0.`);
-          return;
-        }
-        if (rate === null || rate <= BigInt(0)) {
-          setError(`Row #${i + 1}: Rate must be greater than 0.`);
-          return;
+        if (r.pricing_mode === "fixed") {
+          const amt = toCents(r.fixed_amount);
+          if (amt === null || amt <= BigInt(0)) {
+            setError(`Row #${i + 1}: Enter a Total Value greater than 0.`);
+            return;
+          }
+        } else {
+          const q = toCents(r.qty);
+          const rate = toCents(r.rate);
+          if (q === null || q <= BigInt(0)) {
+            setError(`Row #${i + 1}: Qty must be greater than 0.`);
+            return;
+          }
+          if (rate === null || rate <= BigInt(0)) {
+            setError(`Row #${i + 1}: Rate must be greater than 0.`);
+            return;
+          }
         }
       }
     }
@@ -294,14 +324,26 @@ function NewQuotationInner() {
               ...variationFields,
               status,
               terms_conditions: terms.trim() || null,
-              items: items.map((r) => ({
-                dwg_no: r.dwg_no.trim() || null,
-                area: r.area.trim() || null,
-                description: r.description.trim(),
-                unit: r.unit.trim() || null,
-                qty: r.qty.trim(),
-                rate: r.rate.trim(),
-              })),
+              items: items.map((r) =>
+                r.pricing_mode === "fixed"
+                  ? {
+                      dwg_no: r.dwg_no.trim() || null,
+                      area: r.area.trim() || null,
+                      description: r.description.trim(),
+                      unit: r.unit.trim() || null,
+                      qty: r.qty.trim() && (toCents(r.qty) ?? BigInt(0)) > BigInt(0) ? r.qty.trim() : "0",
+                      rate: "0",
+                      amount: r.fixed_amount.trim(),
+                    }
+                  : {
+                      dwg_no: r.dwg_no.trim() || null,
+                      area: r.area.trim() || null,
+                      description: r.description.trim(),
+                      unit: r.unit.trim() || null,
+                      qty: r.qty.trim(),
+                      rate: r.rate.trim(),
+                    },
+              ),
             };
 
       const quoteRes = await api.post<{ data: Quotation }>("/quotations", payload);
@@ -412,20 +454,6 @@ function NewQuotationInner() {
           <button
             type="button"
             role="tab"
-            aria-selected={mode === "quick_word"}
-            onClick={() => setMode("quick_word")}
-            className={`flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm ${
-              mode === "quick_word"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <FileText className="h-4 w-4" aria-hidden />
-            Quick Log (Word)
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={mode === "detailed"}
             onClick={() => setMode("detailed")}
             className={`flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm ${
@@ -436,6 +464,20 @@ function NewQuotationInner() {
           >
             <FileSpreadsheet className="h-4 w-4" aria-hidden />
             Detailed Builder
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "quick_word"}
+            onClick={() => setMode("quick_word")}
+            className={`flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm ${
+              mode === "quick_word"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <FileText className="h-4 w-4" aria-hidden />
+            Quick Log (Word)
           </button>
         </div>
       </div>
@@ -683,82 +725,120 @@ function NewQuotationInner() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] border-collapse text-sm">
+                <table className="w-full min-w-[920px] border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      <th className="w-12 px-2 py-2 text-center">No.</th>
-                      <th className="w-24 px-2 py-2">Dwg. No.</th>
-                      <th className="w-32 px-2 py-2">Area</th>
-                      <th className="px-2 py-2">Description</th>
-                      <th className="w-20 px-2 py-2">Unit</th>
-                      <th className="w-24 px-2 py-2 text-right">Qty</th>
-                      <th className="w-32 px-2 py-2 text-right">Rate (Rs.)</th>
-                      <th className="w-36 px-2 py-2 text-right">Amount (Rs.)</th>
-                      <th className="w-10 px-2 py-2" />
+                    <tr className="border-b border-[#231F20] bg-[#231F20] text-left text-xs font-semibold uppercase tracking-wide text-white">
+                      <th className="w-11 px-2 py-2.5 text-center">No.</th>
+                      <th className="w-20 px-2 py-2.5">Dwg.</th>
+                      <th className="w-36 px-2 py-2.5">Area</th>
+                      <th className="bg-[#F2C900] px-2.5 py-2.5 text-[#111111]">Description (multi-line)</th>
+                      <th className="w-28 px-2 py-2.5">Type / Unit</th>
+                      <th className="w-24 px-2 py-2.5 text-right">Qty / Sq.ft</th>
+                      <th className="w-28 px-2 py-2.5 text-right">Price/Sq.ft</th>
+                      <th className="w-36 px-2 py-2.5 text-right">Total Value (Rs.)</th>
+                      <th className="w-10 px-2 py-2.5" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {items.map((row, idx) => (
                       <tr key={row.id} className="align-top">
-                        <td className="px-2 py-2 text-center font-mono text-xs text-slate-500">{idx + 1}</td>
-                        <td className="px-1.5 py-1.5">
+                        <td className="px-2 py-2.5 text-center font-mono text-xs font-semibold text-slate-600">
+                          {String(idx + 1).padStart(2, "0")}
+                        </td>
+                        <td className="px-1.5 py-2">
                           <Input
                             aria-label={`Row ${idx + 1} drawing number`}
                             value={row.dwg_no}
                             onChange={(e) => updateRow(row.id, "dwg_no", e.target.value)}
-                            placeholder="CW-01"
+                            placeholder="-"
+                            className="h-9 text-xs"
                           />
                         </td>
-                        <td className="px-1.5 py-1.5">
-                          <Input
+                        <td className="px-1.5 py-2">
+                          <Textarea
                             aria-label={`Row ${idx + 1} area`}
+                            rows={2}
                             value={row.area}
                             onChange={(e) => updateRow(row.id, "area", e.target.value)}
-                            placeholder="Lobby"
+                            placeholder="e.g. GYPSUM WALL PARTITION"
+                            className="min-h-[60px] text-xs"
                           />
                         </td>
-                        <td className="px-1.5 py-1.5">
-                          <Input
+                        <td className="px-1.5 py-2">
+                          <Textarea
                             aria-label={`Row ${idx + 1} description`}
+                            rows={3}
                             value={row.description}
                             onChange={(e) => updateRow(row.id, "description", e.target.value)}
-                            placeholder="Aluminium sliding window, 6mm tempered glass"
+                            placeholder={"SUPPLY AND INSTALLATION OF ...\nSIZE: ...\nBRAND: SWISSTEK\nCOLOUR: WHITE POWDERCOATED"}
+                            className="min-h-[76px] text-xs leading-relaxed"
                           />
                         </td>
-                        <td className="px-1.5 py-1.5">
+                        <td className="space-y-1.5 px-1.5 py-2">
+                          <select
+                            aria-label={`Row ${idx + 1} pricing mode`}
+                            value={row.pricing_mode}
+                            onChange={(e) => updateRow(row.id, "pricing_mode", e.target.value)}
+                            className="h-8 w-full rounded-md border border-input bg-slate-50 px-1.5 text-[11px] font-medium"
+                          >
+                            <option value="rate">Sq.ft × Rate</option>
+                            <option value="fixed">Unit / Fixed</option>
+                          </select>
                           <Input
                             aria-label={`Row ${idx + 1} unit`}
                             list="prime-units"
                             value={row.unit}
                             onChange={(e) => updateRow(row.id, "unit", e.target.value)}
-                            placeholder="sqft"
+                            placeholder={row.pricing_mode === "fixed" ? "UNIT or -" : "Sq.ft"}
+                            className="h-8 text-xs"
                           />
                         </td>
-                        <td className="px-1.5 py-1.5">
+                        <td className="px-1.5 py-2">
                           <Input
                             aria-label={`Row ${idx + 1} quantity`}
                             type="text"
                             inputMode="decimal"
                             value={row.qty}
                             onChange={(e) => updateRow(row.id, "qty", e.target.value)}
-                            className="text-right font-mono"
+                            placeholder={row.pricing_mode === "fixed" ? "1 or 0" : "185.00"}
+                            className="h-9 text-right font-mono text-xs"
                           />
                         </td>
-                        <td className="px-1.5 py-1.5">
-                          <Input
-                            aria-label={`Row ${idx + 1} rate`}
-                            type="text"
-                            inputMode="decimal"
-                            value={row.rate}
-                            onChange={(e) => updateRow(row.id, "rate", e.target.value)}
-                            placeholder="0.00"
-                            className="text-right font-mono"
-                          />
+                        <td className="px-1.5 py-2">
+                          {row.pricing_mode === "fixed" ? (
+                            <div className="flex h-9 items-center justify-center rounded-md border border-dashed border-slate-200 bg-slate-50 font-mono text-xs text-slate-400">
+                              —
+                            </div>
+                          ) : (
+                            <Input
+                              aria-label={`Row ${idx + 1} rate`}
+                              type="text"
+                              inputMode="decimal"
+                              value={row.rate}
+                              onChange={(e) => updateRow(row.id, "rate", e.target.value)}
+                              placeholder="700.00"
+                              className="h-9 text-right font-mono text-xs"
+                            />
+                          )}
                         </td>
-                        <td className="px-2 py-2.5 text-right font-mono text-xs font-semibold tabular-nums text-slate-900">
-                          {formatLKR(rowAmounts[idx] ?? "0.00")}
+                        <td className="px-1.5 py-2 text-right">
+                          {row.pricing_mode === "fixed" ? (
+                            <Input
+                              aria-label={`Row ${idx + 1} fixed total value`}
+                              type="text"
+                              inputMode="decimal"
+                              value={row.fixed_amount}
+                              onChange={(e) => updateRow(row.id, "fixed_amount", e.target.value)}
+                              placeholder="120000.00"
+                              className="h-9 text-right font-mono text-xs font-semibold"
+                            />
+                          ) : (
+                            <div className="py-2 font-mono text-xs font-semibold tabular-nums text-slate-900">
+                              {formatLKR(rowAmounts[idx] ?? "0.00")}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-1 py-1.5 text-center">
+                        <td className="px-1 py-2 text-center">
                           <Button
                             type="button"
                             size="icon"
@@ -777,7 +857,7 @@ function NewQuotationInner() {
                   <tfoot>
                     <tr className="border-t-2 border-slate-200 bg-slate-50">
                       <td colSpan={7} className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-600">
-                        Grand Total (LKR)
+                        Total Amount (LKR)
                       </td>
                       <td className="px-2 py-3 text-right font-mono text-sm font-bold tabular-nums text-slate-900">
                         {formatLKR(detailedTotal)}
@@ -787,14 +867,19 @@ function NewQuotationInner() {
                   </tfoot>
                 </table>
                 <datalist id="prime-units">
-                  <option value="sqft" />
-                  <option value="nos" />
-                  <option value="lm" />
-                  <option value="m²" />
-                  <option value="lot" />
-                  <option value="set" />
+                  <option value="Sq.ft" />
+                  <option value="UNIT" />
+                  <option value="NOS" />
+                  <option value="SET" />
+                  <option value="LM" />
+                  <option value="LOT" />
+                  <option value="-" />
                 </datalist>
               </div>
+              <p className="text-[11px] text-slate-500">
+                Tip: Use <strong>Sq.ft × Rate</strong> for area-based items (e.g. 185.00 × 700.00), or switch to{" "}
+                <strong>Unit / Fixed</strong> for doors/lump-sum items (e.g. <code>1 UNIT</code> or <code>-</code> with direct Total Value).
+              </p>
             </CardContent>
           </Card>
         )}

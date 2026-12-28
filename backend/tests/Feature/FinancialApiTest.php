@@ -626,4 +626,33 @@ class FinancialApiTest extends TestCase
         $this->assertSame('5000.00', (string) $inv2->discount_amount);
         $this->assertSame('Goodwill settlement discount on handover', $inv2->discount_reason);
     }
+
+    public function test_itemized_quotation_supports_mixed_sqft_and_unit_lump_sum_rows(): void
+    {
+        $owner = $this->user(Role::Owner);
+        $this->actingAs($owner, 'web');
+
+        $customer = Customer::create(['name' => 'Amana Bank', 'address' => 'Kandy']);
+        $project = app(NumberingService::class)->createProject([
+            'customer_id' => $customer->id,
+            'title' => 'Kandy Branch Interior Fit-Out',
+        ]);
+
+        $res = $this->postJson('/api/v1/quotations', [
+            'project_id' => $project->id,
+            'issue_date' => '2026-10-30',
+            'is_external_word' => false,
+            'items' => [
+                ['area' => 'GYPSUM WALL PARTITION - SINGLE SIDE', 'description' => 'Supply and installation of gypsum wall', 'unit' => 'Sq.ft', 'qty' => '185.00', 'rate' => '700.00'],
+                ['area' => 'TEMPERED D/DOOR', 'description' => '12mm Tempered Double Door', 'unit' => 'UNIT', 'qty' => '1', 'rate' => '0', 'amount' => '120000.00'],
+                ['area' => null, 'description' => 'Dismantling and removal of existing ceiling', 'unit' => null, 'qty' => '0', 'rate' => '0', 'amount' => '28500.00'],
+            ],
+        ])->assertCreated();
+
+        // 185 * 700 = 129,500 + 120,000 + 28,500 = 278,000.00
+        $res->assertJsonPath('data.total_amount', '278000.00')
+            ->assertJsonPath('data.items.0.amount', '129500.00')
+            ->assertJsonPath('data.items.1.amount', '120000.00')
+            ->assertJsonPath('data.items.2.amount', '28500.00');
+    }
 }

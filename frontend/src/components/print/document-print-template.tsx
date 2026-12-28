@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { ArrowLeft, Printer } from "lucide-react";
-import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatLKR } from "@/lib/formatters";
-import { computeStageAmounts, DEFAULT_MILESTONES } from "@/lib/money";
+import { formatLKR } from "@/lib/formatters";
+import { computeStageAmounts, DEFAULT_MILESTONES, toCents } from "@/lib/money";
 import type { Customer, Project, QuotationItem } from "@/types/models";
 
 export interface PrintableDocumentProps {
@@ -34,28 +33,90 @@ export interface PrintableDocumentProps {
   backLabel: string;
 }
 
-const STANDARD_TERMS: { title: string; body: string }[] = [
+const GENERAL_TERMS: { title: string; body: string }[] = [
   {
     title: "Validity",
-    body: "This quotation remains valid for thirty (30) days from the date of issue unless otherwise specified. Prices are subject to revision thereafter based on prevailing aluminium and glass market rates.",
+    body: "Quotation is valid for 30 days from the date of issue.",
   },
   {
     title: "Variations",
-    body: "Any modifications to approved drawings, dimensions, glass specifications, finishes, or site scope after confirmation will be treated as variations and billed separately.",
+    body: "Any changes in design, material, or scope after confirmation will be charged additionally.",
   },
   {
-    title: "Site Facilities",
-    body: "The client shall provide clear site access, reliable power and water supply, scaffolding where applicable, and a secure dry area for storing fabricated aluminium sections and glass on site.",
+    title: "Damages & Delays",
+    body: "The Company is not responsible for damages or delays caused by third-party contractors or incomplete site preparation.",
   },
   {
-    title: "Delivery & Installation",
-    body: "Fabrication and installation schedules commence upon receipt of the 50% advance payment, written confirmation, and final site measurements.",
+    title: "Storage & Safety",
+    body: "Safe storage space for materials and tools to be arranged at site by the client.",
   },
   {
-    title: "Damage & Delays",
-    body: "Prime Aluminium (Pvt) Ltd. shall not be held liable for delays resulting from site unreadiness, civil works, force majeure, or damage caused to installed units by third parties after handover.",
+    title: "Power & Water Supply",
+    body: "To be provided by the client at no additional cost.",
+  },
+  {
+    title: "Delivery Period",
+    body: "Supply and installation will be scheduled within the agreed timeline, subject to material availability and site readiness.",
   },
 ];
+
+function formatDateDash(iso?: string | null): string {
+  if (!iso) return "-";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!m) return iso;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+function plainMoney(raw: string | number | null | undefined): string {
+  return formatLKR(raw).replace(/^Rs\.\s*/, "");
+}
+
+function formatQtyDisplay(item: QuotationItem): string {
+  const qtyCents = toCents(item.qty) ?? BigInt(0);
+  const rateCents = toCents(item.rate) ?? BigInt(0);
+  const unitClean = (item.unit ?? "").trim();
+  const unitLower = unitClean.toLowerCase();
+
+  if (qtyCents <= BigInt(0)) {
+    return "-";
+  }
+
+  const isWhole = qtyCents % BigInt(100) === BigInt(0);
+  const wholeStr = (qtyCents / BigInt(100)).toString();
+  const qty2dp = item.qty;
+
+  // Fixed/unit lump-sum row (rate == 0), e.g., "1 UNIT"
+  if (rateCents <= BigInt(0)) {
+    if (!unitClean || unitClean === "-") {
+      return "-";
+    }
+    return `${isWhole ? wholeStr : qty2dp} ${unitClean.toUpperCase()}`;
+  }
+
+  // Standard Sq.ft / rate row
+  if (!unitClean || unitLower === "sqft" || unitLower === "sq.ft" || unitLower === "sq ft") {
+    return qty2dp;
+  }
+
+  return `${isWhole ? wholeStr : qty2dp} ${unitClean.toUpperCase()}`;
+}
+
+function formatRateDisplay(item: QuotationItem): string {
+  const rateCents = toCents(item.rate) ?? BigInt(0);
+  if (rateCents <= BigInt(0)) {
+    return "-";
+  }
+  return plainMoney(item.rate);
+}
+
+function BrandAccentBar() {
+  return (
+    <div className="flex h-[7px] w-full overflow-hidden">
+      <div className="w-1/2 bg-[#231F20]" />
+      <div className="w-1/2 bg-[#F2C900]" />
+    </div>
+  );
+}
 
 export function DocumentPrintTemplate(props: PrintableDocumentProps) {
   const {
@@ -91,6 +152,7 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
       ? project.payment_milestones
       : DEFAULT_MILESTONES;
   const stageAmounts = computeStageAmounts(totalAmount, stages);
+  const hasDiscount = Boolean(discountAmount && (toCents(discountAmount) ?? BigInt(0)) > BigInt(0));
 
   return (
     <div className="min-h-screen bg-slate-200 pb-12 print:min-h-0 print:bg-white print:pb-0">
@@ -106,19 +168,19 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
             </Link>
             <span className="font-mono text-sm font-semibold text-slate-800">{documentNumber}</span>
           </div>
-          <Button size="sm" onClick={() => window.print()}>
-            <Printer className="mr-2 h-4 w-4" aria-hidden />
+          <Button size="sm" onClick={() => window.print()} className="bg-[#231F20] text-white hover:bg-black">
+            <Printer className="mr-2 h-4 w-4 text-[#F2C900]" aria-hidden />
             Print / Save as PDF
           </Button>
         </div>
       </div>
 
-      {/* Exact A4 sheet container (210mm x 297mm on screen, full width on @media print) */}
-      <article className="a4-sheet relative mx-auto my-6 w-full max-w-[210mm] bg-white px-8 py-8 text-slate-900 shadow-lg ring-1 ring-slate-300 print:my-0 print:px-0 print:py-0 print:shadow-none print:ring-0">
+      {/* Official Prime Aluminium A4 Sheet */}
+      <article className="a4-sheet relative mx-auto my-6 flex min-h-[297mm] w-full max-w-[210mm] flex-col bg-white px-9 py-7 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:min-h-0 print:px-0 print:py-0 print:shadow-none print:ring-0">
         {isVoid && (
           <div
             aria-label="Void document watermark"
-            className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden"
           >
             <span className="-rotate-30 select-none border-8 border-red-500/30 px-10 py-3 text-7xl font-black tracking-[0.25em] text-red-500/20">
               VOID
@@ -126,280 +188,342 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
           </div>
         )}
 
-        {/* Branded Company Header */}
-        <header className="border-b-2 border-slate-900 pb-4">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div className="flex items-center gap-3.5">
-              <BrandLogo size="md" className="rounded-md bg-slate-900 shadow-none" />
-              <div>
-                <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-                  Prime Aluminium (Pvt) Ltd.
-                </h1>
-                <p className="text-[10px] font-bold tracking-[0.22em] text-sky-800 uppercase">
-                  FABRICATION BEYOND YOUR IMAGINATION
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  +94 (77) 476 1805 &nbsp;|&nbsp; info.primealuminium@gmail.com
-                </p>
-              </div>
+        {/* Top Signature 2-Tone Charcoal / Gold Bar */}
+        <BrandAccentBar />
+
+        <div className="flex-1 pt-6">
+          {/* Official Letterhead Header */}
+          <header className="flex items-start gap-6">
+            <div className="shrink-0 pt-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo.png"
+                alt="Prime Aluminium (Pvt) Ltd."
+                className="h-28 w-auto object-contain"
+              />
             </div>
 
-            <div className="text-left sm:text-right">
-              <span className="inline-block rounded bg-slate-900 px-3.5 py-1 text-sm font-bold tracking-[0.18em] text-white uppercase">
-                {isVariation ? (isInvoice ? "VARIATION INVOICE" : "VARIATION QUOTATION") : isInvoice ? "INVOICE" : "QUOTATION"}
-              </span>
-              <p className="mt-1.5 font-mono text-base font-bold text-slate-900">{documentNumber}</p>
-            </div>
-          </div>
-        </header>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h1 className="text-[26px] font-bold leading-tight tracking-tight text-[#111111]">
+                    Prime Aluminium (Pvt) Ltd.
+                  </h1>
+                  <p className="mt-0.5 text-right text-[9.5px] font-medium tracking-[0.14em] text-[#333333] uppercase">
+                    FABRICATION BEYOND YOUR IMAGINATION.
+                  </p>
+                </div>
 
-        {isVoid && voidReason && (
-          <div className="mt-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
-            <strong>VOIDED:</strong> {voidReason}
-          </div>
-        )}
-
-        {/* Customer Details & Document Metadata Boxes */}
-        <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-12">
-          <div className="rounded border border-slate-300 bg-slate-50/60 p-3.5 sm:col-span-7">
-            <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-              {isInvoice ? "Bill To" : "Quotation Prepared For"}
-            </p>
-            <p className="mt-1 text-sm font-bold text-slate-900">{customer?.name ?? "—"}</p>
-            {customer?.address && <p className="mt-0.5 text-xs whitespace-pre-line text-slate-700">{customer.address}</p>}
-            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-600">
-              {customer?.phone && <span>Tel: {customer.phone}</span>}
-              {customer?.email && <span>Email: {customer.email}</span>}
-            </div>
-            {project && (
-              <div className="mt-2.5 border-t border-slate-200 pt-2 text-xs">
-                <span className="font-semibold text-slate-700">Project: </span>
-                <span className="text-slate-900">{project.title}</span>
-                {isVariation && variationTitle && (
-                  <div className="mt-1">
-                    <span className="font-semibold text-sky-900">Variation: </span>
-                    <span className="font-medium text-slate-900">{variationTitle}</span>
-                  </div>
+                {(isInvoice || isVariation) && (
+                  <span className="inline-block rounded bg-[#231F20] px-3 py-1 text-[11px] font-bold tracking-[0.16em] text-[#F2C900] uppercase">
+                    {isVariation
+                      ? isInvoice
+                        ? "VARIATION INVOICE"
+                        : "VARIATION QUOTATION"
+                      : "TAX / COMMERCIAL INVOICE"}
+                  </span>
                 )}
               </div>
-            )}
-          </div>
 
-          <div className="rounded border border-slate-300 p-3.5 sm:col-span-5">
-            <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Document Details</p>
-            <dl className="mt-1.5 space-y-1 text-xs">
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">{isInvoice ? "Invoice No.:" : "Quote No.:"}</dt>
-                <dd className="font-mono font-bold text-slate-900">{documentNumber}</dd>
-              </div>
-              {isInvoice && referenceQuoteNumber && (
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">Ref. Quote No.:</dt>
-                  <dd className="font-mono font-medium text-slate-800">{referenceQuoteNumber}</dd>
-                </div>
-              )}
-              {project?.project_code && (
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">Project Code:</dt>
-                  <dd className="font-mono font-medium text-slate-800">{project.project_code}</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Issue Date:</dt>
-                <dd className="font-medium text-slate-900">{formatDate(issueDate)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">{secondaryDateLabel}:</dt>
-                <dd className="font-medium text-slate-900">{formatDate(secondaryDate)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-500">Currency:</dt>
-                <dd className="font-medium text-slate-900">Sri Lankan Rupees (LKR)</dd>
-              </div>
-            </dl>
-          </div>
-        </section>
-
-        {/* Line Items Table OR Scope Summary Block (External Word Mode) */}
-        <section className="mt-6">
-          {isExternalWord || items.length === 0 ? (
-            <div className="rounded border border-slate-300">
-              <div className="border-b border-slate-300 bg-slate-900 px-3.5 py-2 text-xs font-bold tracking-wider text-white uppercase">
-                Scope of Works Summary {isExternalWord ? "(External BOQ / Word Quotation)" : ""}
-              </div>
-              <div className="p-4 text-xs leading-relaxed whitespace-pre-line text-slate-800">
-                {quotationScopeSummary?.trim() ||
-                  project?.scope_summary?.trim() ||
-                  "Supply, fabrication, and installation of aluminium works as per agreed specification."}
-              </div>
-              <div className="flex items-center justify-between border-t border-slate-300 bg-slate-100 px-4 py-3">
-                <span className="text-xs font-bold tracking-wide text-slate-700 uppercase">
-                  Lump-Sum Contract Value (LKR)
-                </span>
-                <span className="font-mono text-base font-extrabold tabular-nums text-slate-900">
-                  {formatLKR(totalAmount)}
-                </span>
-              </div>
+              <p className="mt-3 text-[11px] leading-[1.55] text-[#222222]">
+                We Provide High-Quality Services And Quality-Assured Products Trusted By Consumers. Ceiling, Tempered
+                Glass Panel, Aluminium Pantry Cupboards, Aluminium Doors, Aluminum Windows, Aluminium Partitions,
+                Aluminium Louvers, Aluminium Composite Panel, Shower Cubicles, Hand Railings, Flooring, ACP And Glazing
+                Work.
+              </p>
             </div>
-          ) : (
-            <table className="a4-table w-full border-collapse border border-slate-300 text-xs">
-              <thead>
-                <tr className="bg-slate-900 text-left text-[11px] font-semibold text-white">
-                  <th className="w-10 border border-slate-700 px-2 py-2 text-center">No.</th>
-                  <th className="w-16 border border-slate-700 px-2 py-2">Dwg. No.</th>
-                  <th className="w-24 border border-slate-700 px-2 py-2">Area</th>
-                  <th className="border border-slate-700 px-2 py-2">Description</th>
-                  <th className="w-12 border border-slate-700 px-2 py-2 text-center">Unit</th>
-                  <th className="w-16 border border-slate-700 px-2 py-2 text-right">Qty</th>
-                  <th className="w-24 border border-slate-700 px-2 py-2 text-right">Rate (Rs.)</th>
-                  <th className="w-28 border border-slate-700 px-2 py-2 text-right">Amount (Rs.)</th>
-                </tr>
-              </thead>
+          </header>
+
+          {isVoid && voidReason && (
+            <div className="mt-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
+              <strong>VOIDED:</strong> {voidReason}
+            </div>
+          )}
+
+          {/* Customer Details (Left) & Date / Reference Number (Right) */}
+          <section className="mt-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <table className="w-full max-w-[290px] border-collapse text-[11.5px]">
               <tbody>
-                {items.map((item) => (
-                  <tr key={item.item_no} className="even:bg-slate-50/70">
-                    <td className="border border-slate-300 px-2 py-1.5 text-center font-mono text-slate-600">
-                      {item.item_no}
-                    </td>
-                    <td className="border border-slate-300 px-2 py-1.5 font-mono text-slate-700">
-                      {item.dwg_no || "—"}
-                    </td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-slate-700">{item.area || "—"}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 whitespace-pre-line text-slate-900">
-                      {item.description}
-                    </td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-center text-slate-700">
-                      {item.unit || "—"}
-                    </td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right font-mono tabular-nums text-slate-800">
-                      {item.qty}
-                    </td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right font-mono tabular-nums text-slate-800">
-                      {formatLKR(item.rate).replace(/^Rs\.\s*/, "")}
-                    </td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                      {formatLKR(item.amount).replace(/^Rs\.\s*/, "")}
+                <tr className="border-b border-slate-300">
+                  <td className="w-[82px] py-1 pr-2 font-bold text-[#111111]">Name</td>
+                  <td className="py-1 font-bold text-[#111111]">{customer?.name ?? "-"}</td>
+                </tr>
+                <tr className="border-b border-slate-300">
+                  <td className="py-1 pr-2 text-[#222222]">Phone No</td>
+                  <td className="py-1 text-[#222222]">{customer?.phone || "-"}</td>
+                </tr>
+                <tr className="border-b border-slate-300">
+                  <td className="py-1 pr-2 text-[#222222]">Address</td>
+                  <td className="py-1 font-semibold whitespace-pre-line text-[#111111]">{customer?.address || "-"}</td>
+                </tr>
+                {project?.title && (
+                  <tr className="border-b border-slate-300">
+                    <td className="py-1 pr-2 text-[#222222]">Project</td>
+                    <td className="py-1 text-[#222222]">
+                      {project.title}
+                      {isVariation && variationTitle ? ` — ${variationTitle}` : ""}
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
-              <tfoot>
-                <tr className="bg-slate-100 font-bold">
-                  <td colSpan={7} className="border border-slate-300 px-3 py-2 text-right uppercase">
-                    Grand Total (LKR)
-                  </td>
-                  <td className="border border-slate-300 px-2 py-2 text-right font-mono text-sm tabular-nums text-slate-900">
-                    {formatLKR(totalAmount)}
-                  </td>
-                </tr>
-              </tfoot>
             </table>
-          )}
 
-          {/* Invoice payment balance summary */}
-          {isInvoice && paidAmount !== undefined && outstandingAmount !== undefined && (
-            <div className="avoid-break mt-3 ml-auto w-full max-w-xs rounded border border-slate-300 text-xs">
-              <div className="flex justify-between border-b border-slate-200 px-3 py-1.5">
-                <span className="text-slate-600">Invoice Total</span>
-                <span className="font-mono font-semibold tabular-nums">{formatLKR(totalAmount)}</span>
+            <div className="text-left text-[11.5px] leading-[1.6] text-[#333333] sm:text-right">
+              <div>
+                <span>Date: </span>
+                <span className="font-medium text-[#111111]">{formatDateDash(issueDate)}</span>
               </div>
-              {discountAmount && discountAmount !== "0.00" && (
-                <div className="border-b border-slate-200 px-3 py-1.5 text-amber-800">
-                  <div className="flex justify-between">
-                    <span>Less: Settlement Discount</span>
-                    <span className="font-mono font-semibold tabular-nums">− {formatLKR(discountAmount)}</span>
-                  </div>
-                  {discountReason && (
-                    <p className="mt-0.5 text-[10px] text-amber-700/90">{discountReason}</p>
-                  )}
+              <div>
+                <span>{isInvoice ? "Invoice Number: " : "Reference Number: "}</span>
+                <span className="font-semibold text-[#111111]">{documentNumber}</span>
+              </div>
+              {isInvoice && referenceQuoteNumber && (
+                <div>
+                  <span>Ref. Quotation: </span>
+                  <span className="font-medium text-[#111111]">{referenceQuoteNumber}</span>
                 </div>
               )}
-              <div className="flex justify-between border-b border-slate-200 px-3 py-1.5 text-emerald-800">
-                <span>Paid to Date</span>
-                <span className="font-mono font-semibold tabular-nums">{formatLKR(paidAmount)}</span>
-              </div>
-              <div className="flex justify-between bg-slate-900 px-3 py-2 font-bold text-white">
-                <span>Balance Due</span>
-                <span className="font-mono tabular-nums">{formatLKR(outstandingAmount)}</span>
-              </div>
+              {secondaryDate && (
+                <div>
+                  <span>{secondaryDateLabel}: </span>
+                  <span className="font-medium text-[#111111]">{formatDateDash(secondaryDate)}</span>
+                </div>
+              )}
             </div>
-          )}
-        </section>
+          </section>
 
-        {/* Dynamic Payment Terms Table */}
-        <section className="avoid-break mt-6">
-          <h2 className="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase">
-            Payment Terms ({stages.length} {stages.length === 1 ? "Stage" : "Stages"})
-          </h2>
-          <table className="w-full border-collapse border border-slate-300 text-xs">
-            <thead>
-              <tr className="bg-slate-100 text-left text-[11px] font-semibold text-slate-700">
-                <th className="border border-slate-300 px-3 py-1.5">Stage</th>
-                <th className="w-20 border border-slate-300 px-3 py-1.5 text-center">Share</th>
-                <th className="border border-slate-300 px-3 py-1.5">Milestone Description</th>
-                <th className="w-36 border border-slate-300 px-3 py-1.5 text-right">Amount (LKR)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stages.map((stage, idx) => (
-                <tr key={`${stage.label}-${idx}`} className={idx % 2 === 1 ? "bg-slate-50/60" : ""}>
-                  <td className="border border-slate-300 px-3 py-1.5 font-semibold">{stage.label}</td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold">
-                    {stage.percentage}%
-                  </td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-slate-700">
-                    {stage.description || `Stage ${idx + 1} milestone payment`}
-                  </td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-right font-mono font-medium tabular-nums">
-                    {formatLKR(stageAmounts[idx] ?? "0.00")}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+          {/* Opening Line */}
+          <p className="mt-5 text-[11.5px] text-slate-500">
+            {isInvoice
+              ? "Thank you for your business. Please find the invoice summary for the agreed works below."
+              : "Thank you for your interest in our company and the opportunity to quote."}
+          </p>
 
-        {/* Standard Terms & Conditions */}
-        <section className="avoid-break mt-6">
-          <h2 className="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase">Terms &amp; Conditions</h2>
-          <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-slate-700">
-            {STANDARD_TERMS.map((t) => (
-              <li key={t.title}>
-                <strong className="text-slate-900">{t.title}:</strong> {t.body}
-              </li>
-            ))}
-          </ol>
+          {/* Signature Black & Yellow BOQ Table OR Lump-Sum Scope Table */}
+          <section className="mt-3">
+            {isExternalWord || items.length === 0 ? (
+              <table className="a4-table w-full border-collapse border border-[#231F20] text-[11.5px]">
+                <thead>
+                  <tr>
+                    <th className="w-[38px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center font-semibold text-white">
+                      No
+                    </th>
+                    <th className="w-[130px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center font-semibold text-white">
+                      Project / Area
+                    </th>
+                    <th className="border border-[#231F20] bg-[#F2C900] px-3 py-2.5 text-center font-bold text-[#111111]">
+                      Description (Scope of Works)
+                    </th>
+                    <th className="w-[110px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center font-semibold text-white">
+                      Total Value
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="border border-[#231F20] px-2 py-3 text-center align-middle font-medium">01</td>
+                    <td className="border border-[#231F20] px-2.5 py-3 text-center align-middle font-medium">
+                      {isVariation && variationTitle ? variationTitle : project?.title || "Contract Works"}
+                    </td>
+                    <td className="border border-[#231F20] px-3 py-3 text-left align-top leading-[1.55] whitespace-pre-line">
+                      {quotationScopeSummary?.trim() ||
+                        project?.scope_summary?.trim() ||
+                        "Supply, fabrication, and installation of aluminium works as per agreed specification."}
+                    </td>
+                    <td className="border border-[#231F20] px-2.5 py-3 text-right align-bottom font-medium tabular-nums">
+                      {plainMoney(totalAmount)}
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td className="border border-[#231F20] px-2 py-2" />
+                    <td colSpan={2} className="border border-[#231F20] px-3 py-2 font-bold tracking-wide text-[#111111] uppercase">
+                      TOTAL AMOUNT
+                    </td>
+                    <td className="border border-[#231F20] px-2.5 py-2 text-right font-bold tabular-nums text-[#111111]">
+                      {plainMoney(totalAmount)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            ) : (
+              <table className="a4-table w-full border-collapse border border-[#231F20] text-[11px]">
+                <thead>
+                  <tr>
+                    <th className="w-[34px] border border-[#231F20] bg-[#231F20] px-1.5 py-2.5 text-center font-semibold text-white">
+                      No
+                    </th>
+                    <th className="w-[46px] border border-[#231F20] bg-[#231F20] px-1.5 py-2.5 text-center font-semibold leading-tight text-white">
+                      Dwg
+                      <br />
+                      No.
+                    </th>
+                    <th className="w-[108px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center font-semibold text-white">
+                      Area
+                    </th>
+                    <th className="border border-[#231F20] bg-[#F2C900] px-3 py-2.5 text-center font-bold text-[#111111]">
+                      Description
+                    </th>
+                    <th className="w-[74px] border border-[#231F20] bg-[#231F20] px-1.5 py-2.5 text-center font-semibold text-white">
+                      Unit/Sq.ft
+                    </th>
+                    <th className="w-[74px] border border-[#231F20] bg-[#231F20] px-1.5 py-2.5 text-center font-semibold text-white">
+                      Price/Sq. ft
+                    </th>
+                    <th className="w-[90px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center font-semibold text-white">
+                      Total Value
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <tr key={item.item_no}>
+                      <td className="border border-[#231F20] px-1.5 py-2.5 text-center align-middle font-medium">
+                        {String(item.item_no).padStart(2, "0")}
+                      </td>
+                      <td className="border border-[#231F20] px-1.5 py-2.5 text-center align-middle">
+                        {item.dwg_no || "-"}
+                      </td>
+                      <td className="border border-[#231F20] px-2 py-2.5 text-center align-middle leading-snug whitespace-pre-line">
+                        {item.area || "-"}
+                      </td>
+                      <td className="border border-[#231F20] px-2.5 py-2.5 text-left align-top leading-[1.45] whitespace-pre-line text-[#111111]">
+                        {item.description}
+                      </td>
+                      <td className="border border-[#231F20] px-1.5 py-2.5 text-center align-bottom tabular-nums">
+                        {formatQtyDisplay(item)}
+                      </td>
+                      <td className="border border-[#231F20] px-1.5 py-2.5 text-center align-bottom tabular-nums">
+                        {formatRateDisplay(item)}
+                      </td>
+                      <td className="border border-[#231F20] px-2 py-2.5 text-right align-bottom font-medium tabular-nums">
+                        {plainMoney(item.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td className="border border-[#231F20] px-1.5 py-2" />
+                    <td className="border border-[#231F20] px-1.5 py-2" />
+                    <td colSpan={4} className="border border-[#231F20] px-2.5 py-2 font-bold tracking-wide text-[#111111] uppercase">
+                      TOTAL AMOUNT
+                    </td>
+                    <td className="border border-[#231F20] px-2 py-2 text-right font-bold tabular-nums text-[#111111]">
+                      {plainMoney(totalAmount)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            )}
 
-          {termsConditions?.trim() && (
-            <div className="mt-3 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-700">
-              <p className="font-semibold text-slate-900">Additional Notes:</p>
-              <p className="mt-0.5 whitespace-pre-line">{termsConditions.trim()}</p>
-            </div>
-          )}
-        </section>
-
-        {/* Signatures */}
-        <section className="avoid-break mt-10 grid grid-cols-2 gap-10 pt-4 text-xs">
-          <div>
-            <div className="h-14 border-b border-slate-800" />
-            <p className="mt-1.5 font-bold text-slate-900">Authorised Signature</p>
-            <p className="text-[11px] text-slate-600">For Prime Aluminium (Pvt) Ltd.</p>
-            <p className="mt-1 text-[11px] text-slate-500">Date: _______________________</p>
-          </div>
-
-          <div>
-            <div className="h-14 border-b border-slate-800" />
-            <p className="mt-1.5 font-bold text-slate-900">Customer Acceptance</p>
-            <p className="text-[11px] text-slate-600">
-              {customer?.name ? `For ${customer.name}` : "Name, Signature & Company Stamp"}
+            {/* Bold Contract Summary Line (Exact Prime Aluminium Wording) */}
+            <p className="mt-3.5 text-[12px] font-bold text-[#111111]">
+              Total amount for the contract completes with transport and workmen{" "}
+              <span className="tabular-nums">{formatLKR(totalAmount)}</span>
             </p>
-            <p className="mt-1 text-[11px] text-slate-500">Date: _______________________</p>
-          </div>
-        </section>
 
-        {/* Footer */}
-        <footer className="mt-8 border-t border-slate-200 pt-2 text-center text-[10px] text-slate-500">
-          Prime Aluminium (Pvt) Ltd. &nbsp;·&nbsp; FABRICATION BEYOND YOUR IMAGINATION &nbsp;·&nbsp; +94 (77) 476 1805 &nbsp;·&nbsp; info.primealuminium@gmail.com
+            {/* Invoice Payment & Settlement Discount Balance Box */}
+            {isInvoice && paidAmount !== undefined && outstandingAmount !== undefined && (
+              <div className="avoid-break mt-4 ml-auto w-full max-w-xs border border-[#231F20] text-[11.5px]">
+                <div className="flex justify-between border-b border-slate-300 px-3 py-1.5">
+                  <span className="text-[#333333]">Invoice Total</span>
+                  <span className="font-semibold tabular-nums">{formatLKR(totalAmount)}</span>
+                </div>
+                {hasDiscount && (
+                  <div className="border-b border-slate-300 bg-amber-50/70 px-3 py-1.5 text-amber-900">
+                    <div className="flex justify-between">
+                      <span>Less: Settlement Discount</span>
+                      <span className="font-semibold tabular-nums">− {formatLKR(discountAmount)}</span>
+                    </div>
+                    {discountReason && <p className="mt-0.5 text-[10px] text-amber-800">{discountReason}</p>}
+                  </div>
+                )}
+                <div className="flex justify-between border-b border-slate-300 px-3 py-1.5 text-emerald-800">
+                  <span>Paid to Date</span>
+                  <span className="font-semibold tabular-nums">{formatLKR(paidAmount)}</span>
+                </div>
+                <div className="flex justify-between bg-[#231F20] px-3 py-2 font-bold text-white">
+                  <span>Balance Due</span>
+                  <span className="tabular-nums text-[#F2C900]">{formatLKR(outstandingAmount)}</span>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* General Terms & Conditions (Exact Prime Aluminium Wording) */}
+          <section className="avoid-break mt-6">
+            <h2 className="text-[11.5px] font-bold text-[#111111]">General Terms &amp; Conditions</h2>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-[1.5] text-[#222222]">
+              {GENERAL_TERMS.map((t) => (
+                <li key={t.title}>
+                  <span className="font-medium text-[#111111]">{t.title}</span> – {t.body}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Dynamic Payment Terms (Matching Project Milestones + Official Clauses) */}
+          <section className="avoid-break mt-5">
+            <h2 className="text-[11.5px] font-bold text-[#111111]">Payment Terms</h2>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-[1.5] text-[#222222]">
+              {stages.map((stage, idx) => (
+                <li key={`${stage.label}-${idx}`}>
+                  <span className="font-medium text-[#111111]">{stage.label}</span> – {stage.percentage}% of the total{" "}
+                  {isInvoice ? "invoice" : "quotation"} amount ({formatLKR(stageAmounts[idx] ?? "0.00")})
+                  {stage.description ? ` — ${stage.description}` : ""}.
+                </li>
+              ))}
+              <li>
+                <span className="font-medium text-[#111111]">Delayed Payment</span> – Any delay in payments may affect
+                the delivery and installation schedule.
+              </li>
+              <li>
+                <span className="font-medium text-[#111111]">Mode of Payment</span> – Payments can be made via bank
+                transfer, Cheque, or any mutually agreed method.
+              </li>
+            </ul>
+
+            {termsConditions?.trim() && (
+              <div className="mt-3 rounded border border-slate-300 bg-slate-50 px-3 py-2 text-[10.5px] leading-relaxed text-[#222222]">
+                <p className="font-bold text-[#111111]">Additional Notes:</p>
+                <p className="mt-0.5 whitespace-pre-line">{termsConditions.trim()}</p>
+              </div>
+            )}
+          </section>
+
+          {/* Closing & Signatures */}
+          <section className="avoid-break mt-10 pt-4">
+            <p className="text-[11.5px] font-bold text-[#111111]">Your early attention is most welcome</p>
+
+            <div className="mt-12 flex items-end justify-between gap-12 text-[11px]">
+              <div className="w-48 text-center">
+                <div className="border-t border-dotted border-[#231F20] pt-1.5 font-medium text-[#111111]">
+                  Authorised Signature
+                </div>
+                <p className="text-[10px] text-slate-500">Prime Aluminium (Pvt) Ltd.</p>
+              </div>
+
+              <div className="w-44 text-center">
+                <div className="border-t border-dotted border-[#231F20] pt-1.5 font-medium text-[#111111]">
+                  Customer
+                </div>
+                {customer?.name && <p className="text-[10px] text-slate-500">{customer.name}</p>}
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Official Contact Footer + Signature 2-Tone Bottom Bar */}
+        <footer className="mt-10 pt-4">
+          <p className="mb-2.5 text-center text-[11px] text-[#222222]">
+            Tel: +94 (77) 476 1805 &nbsp;|&nbsp; Email:{" "}
+            <a href="mailto:info.primealuminium@gmail.com" className="text-[#1a56db] underline">
+              info.primealuminium@gmail.com
+            </a>
+          </p>
+          <BrandAccentBar />
         </footer>
       </article>
     </div>

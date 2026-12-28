@@ -5,3 +5,4 @@ vendor/
 .env.*
 !.env.example
 .DS_Store
+Prime_Aluminium_User_Manual.pdf
