@@ -176,7 +176,7 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
       </div>
 
       {/* Official Prime Aluminium A4 Sheet */}
-      <article className="a4-sheet relative mx-auto my-6 flex min-h-[297mm] w-full max-w-[210mm] flex-col bg-white px-9 py-7 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:min-h-0 print:px-0 print:py-0 print:shadow-none print:ring-0">
+      <article className="a4-sheet relative mx-auto my-6 flex min-h-[275mm] w-full max-w-[210mm] flex-col bg-white px-9 py-6 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:min-h-[273mm] print:px-0 print:py-0 print:shadow-none print:ring-0">
         {isVoid && (
           <div
             aria-label="Void document watermark"
@@ -493,11 +493,11 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
             )}
           </section>
 
-          {/* Closing & Signatures */}
-          <section className="avoid-break mt-10 pt-4">
+          {/* Closing & Signatures + Footer grouped cleanly to avoid orphan footer pages */}
+          <section className="avoid-break mt-7 pt-2">
             <p className="text-[11.5px] font-bold text-[#111111]">Your early attention is most welcome</p>
 
-            <div className="mt-12 flex items-end justify-between gap-12 text-[11px]">
+            <div className="mt-10 flex items-end justify-between gap-12 text-[11px]">
               <div className="w-48 text-center">
                 <div className="border-t border-dotted border-[#231F20] pt-1.5 font-medium text-[#111111]">
                   Authorised Signature
@@ -516,8 +516,8 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
         </div>
 
         {/* Official Contact Footer + Signature 2-Tone Bottom Bar */}
-        <footer className="mt-10 pt-4">
-          <p className="mb-2.5 text-center text-[11px] text-[#222222]">
+        <footer className="avoid-break mt-auto pt-4">
+          <p className="mb-2 text-center text-[11px] text-[#222222]">
             Tel: +94 (77) 476 1805 &nbsp;|&nbsp; Email:{" "}
             <a href="mailto:info.primealuminium@gmail.com" className="text-[#1a56db] underline">
               info.primealuminium@gmail.com

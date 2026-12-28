@@ -205,8 +205,8 @@ function PaymentReceiptPrintInner() {
         </div>
       </div>
 
-      {/* Unified Official Prime Aluminium A4 Receipt (matching Quotation brand + Client Receipt layout) */}
-      <article className="a4-sheet relative mx-auto my-6 flex min-h-[297mm] w-full max-w-[210mm] flex-col bg-white px-9 py-7 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:min-h-0 print:px-0 print:py-0 print:shadow-none print:ring-0">
+      {/* Unified Official Prime Aluminium A4 Receipt (fits cleanly on 1 A4 page with pinned footer) */}
+      <article className="a4-sheet relative mx-auto my-6 flex min-h-[275mm] w-full max-w-[210mm] flex-col bg-white px-9 py-6 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:min-h-[273mm] print:px-0 print:py-0 print:shadow-none print:ring-0">
         {isVoid && (
           <div
             aria-label="Void receipt watermark"
@@ -221,7 +221,7 @@ function PaymentReceiptPrintInner() {
         {/* Top Signature 2-Tone Charcoal / Gold Bar (matching Quotation) */}
         <BrandAccentBar />
 
-        <div className="flex-1 pt-7">
+        <div className="flex-1 pt-5">
           {/* Top Header: RECEIPT & Company Info (Left) + 3D Logo, Date & Receipt No (Right) */}
           <header className="flex items-start justify-between gap-6">
             <div className="min-w-0 flex-1">
@@ -236,14 +236,14 @@ function PaymentReceiptPrintInner() {
                 )}
               </div>
 
-              <h1 className="mt-5 text-[26px] font-bold leading-tight tracking-tight text-[#111111]">
+              <h1 className="mt-3.5 text-[25px] font-bold leading-tight tracking-tight text-[#111111]">
                 Prime Aluminium (Pvt) Ltd.
               </h1>
               <p className="mt-0.5 text-[9.5px] font-medium tracking-[0.16em] text-[#444444] uppercase">
                 FABRICATION BEYOND YOUR IMAGINATION.
               </p>
 
-              <div className="mt-3 space-y-0.5 text-[11.5px] text-[#333333]">
+              <div className="mt-2.5 space-y-0.5 text-[11.5px] text-[#333333]">
                 <p>+94 (77) 476 1805</p>
                 <p>info.primealuminium@gmail.com</p>
               </div>
@@ -254,9 +254,9 @@ function PaymentReceiptPrintInner() {
               <img
                 src="/logo.png"
                 alt="Prime Aluminium (Pvt) Ltd."
-                className="h-24 w-auto object-contain"
+                className="h-20 w-auto object-contain"
               />
-              <div className="mt-3 w-full border-b border-slate-300 pb-2 text-[11.5px] leading-relaxed">
+              <div className="mt-2.5 w-full border-b border-slate-300 pb-1.5 text-[11.5px] leading-relaxed">
                 <p className="font-bold text-[#111111]">{formatDateDots(payment.payment_date)}</p>
                 <p className="font-semibold text-[#222222]">No: {payment.receipt_number}</p>
               </div>
@@ -264,13 +264,13 @@ function PaymentReceiptPrintInner() {
           </header>
 
           {isVoid && payment.void_reason && (
-            <div className="mt-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
+            <div className="mt-3 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
               <strong>VOIDED RECEIPT:</strong> {payment.void_reason}
             </div>
           )}
 
           {/* BILL TO (Left) & PAYMENT DETAILS (Right) */}
-          <section className="mt-7 grid grid-cols-1 gap-8 sm:grid-cols-2">
+          <section className="mt-5 grid grid-cols-1 gap-8 sm:grid-cols-2">
             <div>
               <p className="border-b-2 border-[#231F20] pb-1 text-[11px] font-bold tracking-[0.14em] text-[#111111] uppercase">
                 BILL TO
@@ -320,28 +320,22 @@ function PaymentReceiptPrintInner() {
             </div>
           </section>
 
-          {/* Signature Black & Gold Description Table (Matching Quotation & Client Receipt) */}
-          <section className="mt-8">
+          {/* Signature Black & Gold Description Table (Clean 2-Column: Description + Total) */}
+          <section className="mt-6">
             <table className="a4-table w-full border-collapse border border-[#231F20] text-[12px]">
               <thead>
                 <tr>
-                  <th className="border border-[#231F20] bg-[#F2C900] px-3 py-2.5 text-left text-[11px] font-bold tracking-wider text-[#111111] uppercase">
+                  <th className="border border-[#231F20] bg-[#F2C900] px-3.5 py-2.5 text-left text-[11px] font-bold tracking-wider text-[#111111] uppercase">
                     DESCRIPTION
                   </th>
-                  <th className="w-[78px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center text-[11px] font-semibold tracking-wider text-white uppercase">
-                    QTY
-                  </th>
-                  <th className="w-[104px] border border-[#231F20] bg-[#231F20] px-2 py-2.5 text-center text-[11px] font-semibold tracking-wider text-white uppercase">
-                    UNIT PRICE
-                  </th>
-                  <th className="w-[132px] border border-[#231F20] bg-[#231F20] px-3 py-2.5 text-right text-[11px] font-semibold tracking-wider text-white uppercase">
+                  <th className="w-[155px] border border-[#231F20] bg-[#231F20] px-3.5 py-2.5 text-right text-[11px] font-semibold tracking-wider text-white uppercase">
                     TOTAL (LKR)
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td className="border border-[#231F20] px-3 py-3 align-top">
+                  <td className="border border-[#231F20] px-3.5 py-3 align-top">
                     <div className="font-semibold text-[#111111]">
                       {refDocNo ? `${refDocNo}` : payment.project?.title ?? "Contract Payment"}
                       {payment.project?.title && refDocNo ? ` — ${payment.project.title}` : ""}
@@ -355,9 +349,7 @@ function PaymentReceiptPrintInner() {
                       Current Payment: {payment.milestone_label || MILESTONE_LABEL[payment.milestone_type]}
                     </div>
                   </td>
-                  <td className="border border-[#231F20] px-2 py-3 text-center align-middle text-slate-600">-</td>
-                  <td className="border border-[#231F20] px-2 py-3 text-center align-middle text-slate-600">-</td>
-                  <td className="border border-[#231F20] px-3 py-3 text-right align-middle font-semibold tabular-nums text-[#111111]">
+                  <td className="border border-[#231F20] px-3.5 py-3 text-right align-middle font-semibold tabular-nums text-[#111111]">
                     {plainMoney(ledger.contractTotal)}
                   </td>
                 </tr>
@@ -365,7 +357,7 @@ function PaymentReceiptPrintInner() {
             </table>
 
             {/* Cumulative Payment Statement Ledger (Exact Client Receipt Style) */}
-            <div className="avoid-break mt-4 ml-auto w-full max-w-[440px]">
+            <div className="avoid-break mt-3.5 ml-auto w-full max-w-[440px]">
               {/* Contract Total */}
               <div className="flex items-center justify-between border-b border-slate-300 px-3 py-2 text-[12px]">
                 <span className="font-bold tracking-wide text-[#222222] uppercase">TOTAL</span>
@@ -439,7 +431,7 @@ function PaymentReceiptPrintInner() {
           </section>
 
           {/* Amount Received This Receipt in Words + Realization Note */}
-          <section className="avoid-break mt-6 rounded border border-slate-200 bg-[#FAFBFD] px-4 py-3 text-[11px] leading-relaxed text-[#333333]">
+          <section className="avoid-break mt-5 rounded border border-slate-200 bg-[#FAFBFD] px-4 py-2.5 text-[11px] leading-relaxed text-[#333333]">
             <p>
               <strong className="text-[#111111]">Amount Received (This Receipt):</strong>{" "}
               <span className="font-semibold text-[#111111]">{formatLKR(payment.amount)}</span>{" "}
@@ -452,12 +444,12 @@ function PaymentReceiptPrintInner() {
           </section>
 
           {/* Closing & Dotted Signature Lines (matching Quotation) */}
-          <section className="avoid-break mt-10 pt-2">
+          <section className="avoid-break mt-7 pt-1">
             <p className="text-[11.5px] font-semibold tracking-wide text-[#222222] uppercase">
               THANK YOU FOR YOUR EARLY ATTENTION
             </p>
 
-            <div className="mt-12 flex items-end justify-between gap-12 text-[11px]">
+            <div className="mt-10 flex items-end justify-between gap-12 text-[11px]">
               <div className="w-48 text-center">
                 <div className="border-t border-dotted border-[#231F20] pt-1.5 font-medium text-[#111111]">
                   Authorised Signature
@@ -475,9 +467,9 @@ function PaymentReceiptPrintInner() {
           </section>
         </div>
 
-        {/* Unified Prime Aluminium Footer + Signature 2-Tone Bottom Bar */}
-        <footer className="mt-10 pt-4">
-          <p className="mb-2.5 text-center text-[11px] text-[#222222]">
+        {/* Unified Prime Aluminium Footer + Signature 2-Tone Bottom Bar (Pinned cleanly to bottom of Page 1) */}
+        <footer className="avoid-break mt-auto pt-4">
+          <p className="mb-2 text-center text-[11px] text-[#222222]">
             Tel: +94 (77) 476 1805 &nbsp;|&nbsp; Email:{" "}
             <a href="mailto:info.primealuminium@gmail.com" className="text-[#1a56db] underline">
               info.primealuminium@gmail.com
