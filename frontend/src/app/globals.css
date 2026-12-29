@@ -132,6 +132,19 @@
     display: table-header-group;
   }
 
+  .a4-print-frame > thead {
+    display: table-header-group;
+  }
+
+  .a4-print-frame > tfoot {
+    display: table-footer-group;
+  }
+
+  .a4-print-frame > tbody > tr {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
   .a4-table tr,
   .avoid-break {
     break-inside: avoid;

@@ -66,6 +66,20 @@ function BrandAccentBar() {
   );
 }
 
+function ContactFooter() {
+  return (
+    <>
+      <p className="mb-2 text-center text-[11px] text-[#222222]">
+        Tel: +94 (77) 476 1805 &nbsp;|&nbsp; Email:{" "}
+        <a href="mailto:info.primealuminium@gmail.com" className="text-[#1a56db] underline">
+          info.primealuminium@gmail.com
+        </a>
+      </p>
+      <BrandAccentBar />
+    </>
+  );
+}
+
 function PaymentReceiptPrintInner() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
@@ -205,8 +219,16 @@ function PaymentReceiptPrintInner() {
         </div>
       </div>
 
-      {/* Unified Official Prime Aluminium A4 Receipt (fits cleanly on 1 A4 page with pinned footer) */}
-      <article className="a4-sheet relative mx-auto my-6 flex min-h-[275mm] w-full max-w-[210mm] flex-col bg-white px-9 py-6 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:min-h-[273mm] print:px-0 print:py-0 print:shadow-none print:ring-0">
+      {/* Print-only fixed repeating top bar & pinned bottom footer on EVERY printed A4 page */}
+      <div className="pointer-events-none fixed top-0 right-0 left-0 z-50 hidden bg-white print:block">
+        <BrandAccentBar />
+      </div>
+      <div className="pointer-events-none fixed right-0 bottom-0 left-0 z-50 hidden bg-white pt-1.5 print:block">
+        <ContactFooter />
+      </div>
+
+      {/* Unified Official Prime Aluminium A4 Receipt */}
+      <article className="a4-sheet relative mx-auto my-6 flex min-h-[275mm] w-full max-w-[210mm] flex-col bg-white px-9 py-6 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:my-0 print:block print:min-h-0 print:px-0 print:py-0 print:shadow-none print:ring-0">
         {isVoid && (
           <div
             aria-label="Void receipt watermark"
@@ -218,10 +240,30 @@ function PaymentReceiptPrintInner() {
           </div>
         )}
 
-        {/* Top Signature 2-Tone Charcoal / Gold Bar (matching Quotation) */}
-        <BrandAccentBar />
+        {/* Screen-only Top Signature 2-Tone Charcoal / Gold Bar */}
+        <div className="print:hidden">
+          <BrandAccentBar />
+        </div>
 
-        <div className="flex-1 pt-5">
+        <table className="a4-print-frame w-full flex-1 border-collapse">
+          <thead className="hidden print:table-header-group">
+            <tr>
+              <td className="p-0">
+                <div className="h-[18px]" />
+              </td>
+            </tr>
+          </thead>
+          <tfoot className="hidden print:table-footer-group">
+            <tr>
+              <td className="p-0">
+                <div className="h-[46px]" />
+              </td>
+            </tr>
+          </tfoot>
+          <tbody>
+            <tr>
+              <td className="p-0 align-top">
+                <div className="pt-5 print:pt-1">
           {/* Top Header: RECEIPT & Company Info (Left) + 3D Logo, Date & Receipt No (Right) */}
           <header className="flex items-start justify-between gap-6">
             <div className="min-w-0 flex-1">
@@ -465,17 +507,15 @@ function PaymentReceiptPrintInner() {
               </div>
             </div>
           </section>
-        </div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-        {/* Unified Prime Aluminium Footer + Signature 2-Tone Bottom Bar (Pinned cleanly to bottom of Page 1) */}
-        <footer className="avoid-break mt-auto pt-4">
-          <p className="mb-2 text-center text-[11px] text-[#222222]">
-            Tel: +94 (77) 476 1805 &nbsp;|&nbsp; Email:{" "}
-            <a href="mailto:info.primealuminium@gmail.com" className="text-[#1a56db] underline">
-              info.primealuminium@gmail.com
-            </a>
-          </p>
-          <BrandAccentBar />
+        {/* Screen-only Prime Aluminium Footer + Signature 2-Tone Bottom Bar */}
+        <footer className="mt-auto pt-6 print:hidden">
+          <ContactFooter />
         </footer>
       </article>
     </div>
