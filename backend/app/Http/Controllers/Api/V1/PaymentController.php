@@ -9,9 +9,11 @@ use App\Http\Requests\StorePaymentRequest;
 use App\Http\Requests\VoidRecordRequest;
 use App\Http\Resources\PaymentResource;
 use App\Models\Payment;
+use App\Services\DocumentPdfService;
 use App\Services\NumberingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 /** No update and no destroy routes exist: receipts are immutable and never hard-deleted. */
@@ -49,6 +51,20 @@ class PaymentController extends Controller
             'invoice.payments' => fn ($q) => $q->where('status', 'valid')->orderBy('payment_date')->orderBy('id'),
             'project.customer',
         ]));
+    }
+
+    public function pdf(Payment $payment, DocumentPdfService $pdfService): Response
+    {
+        $this->authorize('view', $payment);
+
+        $pdf = $pdfService->receiptPdf($payment);
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$payment->receipt_number.'.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=0, must-revalidate',
+        ]);
     }
 
     public function void(VoidRecordRequest $request, Payment $payment, NumberingService $numbering): PaymentResource

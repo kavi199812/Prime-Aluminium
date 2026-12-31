@@ -203,7 +203,7 @@ function PaymentReceiptPrintInner() {
       backHref={`/projects/view?id=${payment.project_id}&tab=payments`}
       backLabel="Back to Project Hub"
       documentNumber={payment.receipt_number}
-      printButtonLabel="Print / Download Receipt"
+      pdfApiPath={`/payments/${payment.id}/pdf`}
     >
       {/* Unified Official Prime Aluminium A4 Receipt — native <thead>/<tfoot> (zero overlap on iOS Safari & Desktop) */}
       <article className="a4-sheet relative w-full bg-white px-9 py-6 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:px-0 print:py-0 print:shadow-none print:ring-0">

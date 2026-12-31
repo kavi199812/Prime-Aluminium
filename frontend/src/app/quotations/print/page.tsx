@@ -96,6 +96,7 @@ function QuotationPrintInner() {
       customer={quotation.project?.customer}
       backHref="/quotations"
       backLabel="Back to Quotations"
+      pdfApiPath={`/quotations/${quotation.id}/pdf`}
     />
   );
 }

@@ -717,4 +717,31 @@ class FinancialApiTest extends TestCase
             'attachments' => [UploadedFile::fake()->create('late.pdf', 50, 'application/pdf')],
         ], ['Accept' => 'application/json'])->assertStatus(422);
     }
+
+    public function test_server_side_a4_pdf_generation_for_quotation_invoice_and_receipt_with_rbac(): void
+    {
+        [$project, $invoice] = $this->createProjectAndInvoice();
+        $quotation = $project->quotations()->firstOrFail();
+
+        $this->actingAs($this->user(Role::Accountant), 'web');
+        $paymentId = $this->pay($invoice, '50000.00', 'advance_50')->assertCreated()->json('data.id');
+
+        // Accountant/Owner can download Quotation, Invoice, and Receipt PDFs
+        foreach ([
+            "/api/v1/quotations/{$quotation->id}/pdf",
+            "/api/v1/invoices/{$invoice->id}/pdf",
+            "/api/v1/payments/{$paymentId}/pdf",
+        ] as $url) {
+            $pdfRes = $this->get($url)->assertOk();
+            $pdfRes->assertHeader('Content-Type', 'application/pdf');
+            $this->assertStringStartsWith('%PDF-', (string) $pdfRes->getContent());
+        }
+
+        // Estimator can download Quotation PDF, but receives 403 Forbidden for Invoice & Receipt PDFs
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->user(Role::Estimator), 'web');
+        $this->get("/api/v1/quotations/{$quotation->id}/pdf")->assertOk();
+        $this->get("/api/v1/invoices/{$invoice->id}/pdf")->assertForbidden();
+        $this->get("/api/v1/payments/{$paymentId}/pdf")->assertForbidden();
+    }
 }

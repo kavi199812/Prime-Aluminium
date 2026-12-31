@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Printer } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { api, getErrorMessage } from "@/lib/api";
 
 const A4_PX_WIDTH = 794; // 210mm at 96dpi
 
@@ -11,25 +12,27 @@ interface A4PreviewStageProps {
   backHref: string;
   backLabel: string;
   documentNumber: string;
-  printButtonLabel?: string;
+  pdfApiPath?: string;
   children: React.ReactNode;
 }
 
 /**
  * Renders an exact 210mm A4 sheet scaled cleanly to fit narrow mobile viewports on screen,
- * while printing at true 100% A4 width with zero transform/fixed-footer glitches on iOS Safari & Desktop.
+ * with 1-click official server-side PDF download (exact pinned header/footer on every page on iOS, Android & Desktop).
  */
 export function A4PreviewStage({
   backHref,
   backLabel,
   documentNumber,
-  printButtonLabel = "Print / Save as PDF",
+  pdfApiPath,
   children,
 }: A4PreviewStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
   const [scaledHeight, setScaledHeight] = useState<number | undefined>(undefined);
+  const [downloading, setDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   useEffect(() => {
     const updateLayout = () => {
@@ -55,6 +58,30 @@ export function A4PreviewStage({
     };
   }, []);
 
+  async function handleDownloadPdf() {
+    if (!pdfApiPath || downloading) return;
+    setDownloading(true);
+    setPdfError(null);
+    try {
+      const res = await api.get<Blob>(pdfApiPath, { responseType: "blob" });
+      const blob = new Blob([res.data], { type: "application/pdf" });
+      const blobUrl = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `${documentNumber}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) {
+      setPdfError(getErrorMessage(err));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-200 pb-12 print:min-h-0 print:bg-white print:pb-0">
       {/* Screen-only responsive toolbar (clean on iPhone & Desktop) */}
@@ -72,16 +99,42 @@ export function A4PreviewStage({
               {documentNumber}
             </span>
           </div>
-          <Button
-            size="sm"
-            onClick={() => window.print()}
-            className="h-8 shrink-0 bg-[#231F20] px-3 text-xs text-white hover:bg-black sm:h-9 sm:px-3.5 sm:text-sm"
-          >
-            <Printer className="mr-1.5 h-3.5 w-3.5 text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
-            <span className="hidden sm:inline">{printButtonLabel}</span>
-            <span className="sm:hidden">Print / PDF</span>
-          </Button>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {pdfApiPath && (
+              <Button
+                size="sm"
+                disabled={downloading}
+                onClick={() => void handleDownloadPdf()}
+                className="h-8 bg-[#231F20] px-3 text-xs text-white hover:bg-black sm:h-9 sm:px-3.5 sm:text-sm"
+              >
+                {downloading ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
+                ) : (
+                  <Download className="mr-1.5 h-3.5 w-3.5 text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
+                )}
+                <span>Download PDF</span>
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => window.print()}
+              title="Browser Print"
+              className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm"
+            >
+              <Printer className="h-3.5 w-3.5 sm:mr-1.5 sm:h-4 sm:w-4" aria-hidden />
+              <span className="hidden sm:inline">Print</span>
+            </Button>
+          </div>
         </div>
+        {pdfError && (
+          <div className="mx-auto max-w-[210mm] px-3 pb-2 sm:px-4">
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
+              {pdfError}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Auto-scaling A4 preview stage (scales smoothly on mobile, prints 100% native A4) */}

@@ -12,11 +12,13 @@ use App\Http\Resources\InvoiceResource;
 use App\Http\Resources\QuotationResource;
 use App\Models\Project;
 use App\Models\Quotation;
+use App\Services\DocumentPdfService;
 use App\Services\NumberingService;
 use App\Services\QuotationConversionService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 
@@ -57,6 +59,20 @@ class QuotationController extends Controller
         $this->authorize('view', $quotation);
 
         return QuotationResource::make($quotation->load(['items', 'project.customer', 'invoice']));
+    }
+
+    public function pdf(Quotation $quotation, DocumentPdfService $pdfService): Response
+    {
+        $this->authorize('view', $quotation);
+
+        $pdf = $pdfService->quotationPdf($quotation);
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$quotation->quote_number.'.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=0, must-revalidate',
+        ]);
     }
 
     public function update(UpdateQuotationRequest $request, Quotation $quotation): QuotationResource

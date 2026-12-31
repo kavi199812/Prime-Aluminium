@@ -8,8 +8,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ApplyInvoiceDiscountRequest;
 use App\Http\Resources\InvoiceResource;
 use App\Models\Invoice;
+use App\Services\DocumentPdfService;
 use App\Services\NumberingService;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 /** Read-only. Invoices change only through conversion, payments and (later) a void service. */
@@ -35,6 +37,20 @@ class InvoiceController extends Controller
         $this->authorize('view', $invoice);
 
         return InvoiceResource::make($invoice->load(['payments', 'project.customer', 'quotation.items']));
+    }
+
+    public function pdf(Invoice $invoice, DocumentPdfService $pdfService): Response
+    {
+        $this->authorize('view', $invoice);
+
+        $pdf = $pdfService->invoicePdf($invoice);
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$invoice->invoice_number.'.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=0, must-revalidate',
+        ]);
     }
 
     public function applyDiscount(

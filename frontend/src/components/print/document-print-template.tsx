@@ -29,6 +29,7 @@ export interface PrintableDocumentProps {
   customer?: Customer;
   backHref: string;
   backLabel: string;
+  pdfApiPath?: string;
 }
 
 const GENERAL_TERMS: { title: string; body: string }[] = [
@@ -155,6 +156,7 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
     customer,
     backHref,
     backLabel,
+    pdfApiPath,
   } = props;
 
   const isInvoice = variant === "invoice";
@@ -167,7 +169,12 @@ export function DocumentPrintTemplate(props: PrintableDocumentProps) {
   const hasDiscount = Boolean(discountAmount && (toCents(discountAmount) ?? BigInt(0)) > BigInt(0));
 
   return (
-    <A4PreviewStage backHref={backHref} backLabel={backLabel} documentNumber={documentNumber}>
+    <A4PreviewStage
+      backHref={backHref}
+      backLabel={backLabel}
+      documentNumber={documentNumber}
+      pdfApiPath={pdfApiPath}
+    >
       {/* Official Prime Aluminium A4 Sheet — uses native <thead>/<tfoot> so iOS Safari & Desktop NEVER overlap footer */}
       <article className="a4-sheet relative w-full bg-white px-9 py-6 text-[#1a1a1a] shadow-lg ring-1 ring-slate-300 print:px-0 print:py-0 print:shadow-none print:ring-0">
         {isVoid && (

@@ -31,13 +31,16 @@ Route::prefix('v1')->group(function () {
         Route::patch('projects/{project}/milestones', [ProjectController::class, 'updateMilestones']);
 
         Route::apiResource('quotations', QuotationController::class)->except('destroy');
+        Route::get('quotations/{quotation}/pdf', [QuotationController::class, 'pdf']);
         Route::post('quotations/{quotation}/convert-to-invoice', [QuotationController::class, 'convertToInvoice']);
 
         Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show']);
+        Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf']);
         Route::post('invoices/{invoice}/discount', [InvoiceController::class, 'applyDiscount']);
 
         // No PUT/PATCH/DELETE for payments or expenses — void only.
         Route::apiResource('payments', PaymentController::class)->only(['index', 'show', 'store']);
+        Route::get('payments/{payment}/pdf', [PaymentController::class, 'pdf']);
         Route::post('payments/{payment}/void', [PaymentController::class, 'void']);
 
         Route::apiResource('expenses', ExpenseController::class)->only(['index', 'show', 'store']);

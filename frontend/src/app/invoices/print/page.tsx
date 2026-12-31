@@ -102,6 +102,7 @@ function InvoicePrintInner() {
       customer={invoice.project?.customer}
       backHref="/invoices"
       backLabel="Back to Invoices"
+      pdfApiPath={`/invoices/${invoice.id}/pdf`}
     />
   );
 }
