@@ -17,8 +17,9 @@ interface A4PreviewStageProps {
 }
 
 /**
- * Renders an exact 210mm A4 sheet scaled cleanly to fit narrow mobile viewports on screen,
- * with 1-click official server-side PDF download (exact pinned header/footer on every page on iOS, Android & Desktop).
+ * Renders an exact 210mm A4 sheet scaled cleanly to fit narrow mobile viewports on screen.
+ * Both "Download PDF" and "Print PDF" use the real server-generated DomPDF A4 file so every
+ * page has exact pinned headers/footers and zero browser URL watermarks on iOS, Android & Desktop.
  */
 export function A4PreviewStage({
   backHref,
@@ -31,7 +32,7 @@ export function A4PreviewStage({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
   const [scaledHeight, setScaledHeight] = useState<number | undefined>(undefined);
-  const [downloading, setDownloading] = useState(false);
+  const [busyAction, setBusyAction] = useState<"download" | "print" | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,27 +59,48 @@ export function A4PreviewStage({
     };
   }, []);
 
-  async function handleDownloadPdf() {
-    if (!pdfApiPath || downloading) return;
-    setDownloading(true);
+  async function handlePdfAction(action: "download" | "print") {
+    if (!pdfApiPath) {
+      window.print();
+      return;
+    }
+    if (busyAction) return;
+
+    // Open a tab synchronously on user gesture so iOS Safari never blocks the PDF viewer tab.
+    let previewWin: Window | null = null;
+    if (action === "print") {
+      previewWin = window.open("", "_blank");
+      if (previewWin) {
+        previewWin.document.write(
+          `<!doctype html><title>${documentNumber}.pdf</title><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:system-ui,sans-serif;color:#334155;background:#f1f5f9;">Preparing official PDF (${documentNumber})…</body>`,
+        );
+      }
+    }
+
+    setBusyAction(action);
     setPdfError(null);
     try {
       const res = await api.get<Blob>(pdfApiPath, { responseType: "blob" });
       const blob = new Blob([res.data], { type: "application/pdf" });
       const blobUrl = URL.createObjectURL(blob);
 
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = `${documentNumber}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      if (action === "print" && previewWin) {
+        previewWin.location.href = blobUrl;
+      } else {
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = `${documentNumber}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
 
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 120_000);
     } catch (err) {
+      if (previewWin) previewWin.close();
       setPdfError(getErrorMessage(err));
     } finally {
-      setDownloading(false);
+      setBusyAction(null);
     }
   }
 
@@ -101,30 +123,33 @@ export function A4PreviewStage({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {pdfApiPath && (
-              <Button
-                size="sm"
-                disabled={downloading}
-                onClick={() => void handleDownloadPdf()}
-                className="h-8 bg-[#231F20] px-3 text-xs text-white hover:bg-black sm:h-9 sm:px-3.5 sm:text-sm"
-              >
-                {downloading ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
-                ) : (
-                  <Download className="mr-1.5 h-3.5 w-3.5 text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
-                )}
-                <span>Download PDF</span>
-              </Button>
-            )}
+            <Button
+              size="sm"
+              disabled={busyAction !== null}
+              onClick={() => void handlePdfAction("download")}
+              className="h-8 bg-[#231F20] px-3 text-xs text-white hover:bg-black sm:h-9 sm:px-3.5 sm:text-sm"
+            >
+              {busyAction === "download" ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
+              ) : (
+                <Download className="mr-1.5 h-3.5 w-3.5 text-[#F2C900] sm:h-4 sm:w-4" aria-hidden />
+              )}
+              <span>Download PDF</span>
+            </Button>
             <Button
               size="sm"
               variant="outline"
-              onClick={() => window.print()}
-              title="Browser Print"
+              disabled={busyAction !== null}
+              onClick={() => void handlePdfAction("print")}
+              title="Open Official PDF to Print / Share"
               className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm"
             >
-              <Printer className="h-3.5 w-3.5 sm:mr-1.5 sm:h-4 sm:w-4" aria-hidden />
-              <span className="hidden sm:inline">Print</span>
+              {busyAction === "print" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin sm:mr-1.5 sm:h-4 sm:w-4" aria-hidden />
+              ) : (
+                <Printer className="h-3.5 w-3.5 sm:mr-1.5 sm:h-4 sm:w-4" aria-hidden />
+              )}
+              <span className="hidden sm:inline">Print PDF</span>
             </Button>
           </div>
         </div>
@@ -137,7 +162,7 @@ export function A4PreviewStage({
         )}
       </div>
 
-      {/* Auto-scaling A4 preview stage (scales smoothly on mobile, prints 100% native A4) */}
+      {/* Auto-scaling A4 preview stage (scales smoothly on mobile) */}
       <div ref={hostRef} className="mx-auto w-full max-w-[210mm] px-3 pt-4 sm:px-0 sm:pt-6 print:max-w-none print:p-0">
         <div
           className="a4-scale-wrap relative mx-auto"
