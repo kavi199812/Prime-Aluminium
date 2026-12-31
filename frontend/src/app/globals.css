@@ -117,6 +117,17 @@
     display: none !important;
   }
 
+  .a4-scale-wrap {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+
+  .a4-scale-inner {
+    width: 100% !important;
+    transform: none !important;
+  }
+
   .a4-sheet {
     width: 100% !important;
     max-width: none !important;
