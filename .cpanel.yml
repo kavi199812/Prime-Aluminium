@@ -1,0 +1,14 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/primealu/public_html/crm.primealuminium.lk
+    - /bin/mkdir -p $DEPLOYPATH/backend/storage/app/private
+    - /bin/mkdir -p $DEPLOYPATH/backend/storage/framework/cache/data
+    - /bin/mkdir -p $DEPLOYPATH/backend/storage/framework/sessions
+    - /bin/mkdir -p $DEPLOYPATH/backend/storage/framework/views
+    - /bin/mkdir -p $DEPLOYPATH/backend/storage/logs
+    - /bin/mkdir -p $DEPLOYPATH/backend/bootstrap/cache
+    - /bin/mkdir -p $DEPLOYPATH/frontend/out
+    - /bin/cp -f .htaccess $DEPLOYPATH/.htaccess
+    - /usr/bin/rsync -a --delete --exclude='.env' --exclude='vendor/' --exclude='storage/' --exclude='bootstrap/cache/' backend/ $DEPLOYPATH/backend/
+    - /usr/bin/rsync -a --delete frontend/out/ $DEPLOYPATH/frontend/out/
